@@ -2,6 +2,7 @@ import { DownloadTask, File, Paths } from 'expo-file-system';
 import { getContentUriAsync } from 'expo-file-system/legacy';
 import * as IntentLauncher from 'expo-intent-launcher';
 import { Linking, Platform } from 'react-native';
+import { sha256File } from 'quacksort-file-hash';
 
 const RELEASES_ENDPOINT =
   'https://api.github.com/repos/Crypto-mindhunter/quacksort-mobile/releases/latest';
@@ -105,6 +106,12 @@ export async function downloadAndInstallAppUpdate(
   });
   const downloaded = await task.downloadAsync();
   if (!downloaded) throw new Error('The APK download was paused. Please try again.');
+  if (!update.digest) throw new Error('This release does not provide an APK checksum.');
+  const actualDigest = await sha256File(downloaded.uri);
+  if (actualDigest.toLowerCase() !== update.digest.toLowerCase()) {
+    downloaded.delete();
+    throw new Error('The APK failed SHA-256 verification and was deleted.');
+  }
 
   const contentUri = await getContentUriAsync(downloaded.uri);
   await IntentLauncher.startActivityAsync('android.intent.action.VIEW', {

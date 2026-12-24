@@ -3,11 +3,14 @@ import { Directory, DownloadTask, File, Paths } from 'expo-file-system';
 import * as ImageManipulator from 'expo-image-manipulator';
 import type { InferenceSession, Tensor as OrtTensor } from 'onnxruntime-react-native';
 import jpeg from 'jpeg-js';
+import { sha256File } from 'quacksort-file-hash';
 import type { ApiPhoto } from './api';
 
 const MODEL_URL =
   'https://github.com/deepinsight/insightface/releases/download/model-zoo/buffalo_l.zip';
 const MODEL_ZIP_SIZE = 288_621_354;
+const MODEL_ZIP_SHA256 =
+  '80ffe37d8a5940d59a7384c201a2a38d4741f2f3c51eef46ebb28218a7b0ca2f';
 const MODEL_NAMES = ['det_10g.onnx', 'w600k_r50.onnx', '2d106det.onnx'] as const;
 const MODEL_METADATA_NAMES = ['MODEL.LICENSE', 'manifest.json'] as const;
 const MODEL_DIRECTORY = new Directory(Paths.document, 'quacksort-models', 'buffalo_l');
@@ -400,6 +403,12 @@ export async function downloadSortingResources(
   if (!downloaded || !downloaded.size || downloaded.size !== MODEL_ZIP_SIZE) {
     throw new Error('The model archive was incomplete. Please retry on a stable connection.');
   }
+  onProgress(82, 'Verifying model integrity');
+  const downloadedHash = await sha256File(downloaded.uri);
+  if (downloadedHash !== MODEL_ZIP_SHA256) {
+    downloaded.delete();
+    throw new Error('The model download did not pass SHA-256 verification. Please retry.');
+  }
   const extraction = new Directory(Paths.cache, 'quacksort-model-extract');
   if (extraction.exists) extraction.delete();
   extraction.create({ intermediates: true });
@@ -436,6 +445,8 @@ export async function downloadSortingResources(
       source: MODEL_URL,
       metadata: [...copiedMetadata],
       installedAt: new Date().toISOString(),
+      sha256: MODEL_ZIP_SHA256,
+      modelVersion: 'buffalo_l@model-zoo-2026-09-03',
     }),
   );
   extraction.delete();

@@ -1,6 +1,6 @@
 {
   "name": "quacksortmobile",
-  "version": "1.0.11",
+  "version": "1.0.12",
   "main": "index.ts",
   "dependencies": {
     "@expo/metro-runtime": "~58.0.19",
@@ -20,6 +20,7 @@
     "lucide-react-native": "^1.96.0",
     "onnxruntime-common": "1.24.3",
     "onnxruntime-react-native": "1.24.3",
+    "quacksort-file-hash": "file:modules/quacksort-file-hash",
     "react": "19.3.0",
     "react-dom": "^19.3.0",
     "react-native": "0.88.2",

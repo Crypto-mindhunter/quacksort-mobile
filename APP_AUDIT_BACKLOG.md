@@ -19,7 +19,7 @@
 
 ### 1. Verify downloaded model integrity
 
-Status: pending
+Status: implementation complete; Pixel corruption/retry validation pending
 
 - Verify the `buffalo_l.zip` SHA-256 against:
   `80ffe37d8a5940d59a7384c201a2a38d4741f2f3c51eef46ebb28218a7b0ca2f`
@@ -63,7 +63,7 @@ Acceptance:
 
 ### 4. Verify APK integrity before installation
 
-Status: pending
+Status: implementation complete; Pixel valid/tampered APK validation pending
 
 - Verify the GitHub Release APK digest after download.
 - Abort before Android installer launch if the digest mismatches.
