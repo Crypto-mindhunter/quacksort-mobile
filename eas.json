@@ -4,6 +4,16 @@
     "appVersionSource": "remote"
   },
   "build": {
+    "demo": {
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_DEMO_MODE": "true",
+        "EXPO_PUBLIC_API_URL": "https://offline.invalid"
+      }
+    },
     "development": {
       "developmentClient": true,
       "distribution": "internal",

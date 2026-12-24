@@ -5,8 +5,16 @@ on:
     inputs:
       api_url:
         description: Public HTTPS backend URL
-        required: true
+        required: false
         type: string
+      build_mode:
+        description: Standalone demo or live API build
+        required: true
+        default: demo
+        type: choice
+        options:
+          - demo
+          - live
       release_tag:
         description: Release tag, for example v1.0.0
         required: true
@@ -35,11 +43,12 @@ jobs:
       - name: Validate release configuration
         env:
           API_URL: ${{ inputs.api_url }}
+          BUILD_MODE: ${{ inputs.build_mode }}
         run: |
-          node -e "const u=process.env.API_URL; if(!/^https:\\/\\//.test(u)) throw new Error('api_url must start with https://'); if(u.includes('REPLACE_WITH_YOUR_API_HOST')) throw new Error('Set a real API URL');"
+          node -e "const u=process.env.API_URL; if(process.env.BUILD_MODE==='live' && !/^https:\\/\\//.test(u)) throw new Error('api_url is required for live mode'); if(u.includes('REPLACE_WITH_YOUR_API_HOST')) throw new Error('Set a real API URL');"
           node -e "const p=require('./package.json'); if(!p.version) throw new Error('package version is required');"
-
       - name: Inject production API URL
+        if: ${{ inputs.build_mode == 'live' }}
         env:
           API_URL: ${{ inputs.api_url }}
         run: |
@@ -48,7 +57,7 @@ jobs:
       - name: Build signed APK with EAS
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-        run: npx --yes eas-cli@latest build --platform android --profile preview --non-interactive --wait --json > eas-build.json
+        run: npx --yes eas-cli@latest build --platform android --profile "${{ inputs.build_mode == 'demo' && 'demo' || 'preview' }}" --non-interactive --wait --json > eas-build.json
 
       - name: Download APK artifact
         run: |
@@ -63,4 +72,4 @@ jobs:
           gh release create "$RELEASE_TAG" "QuackSort-$RELEASE_TAG.apk" \
             --repo "$GITHUB_REPOSITORY" \
             --title "QuackSort $RELEASE_TAG" \
-            --notes "Installable Android APK. Connects to ${{ inputs.api_url }}."
+            --notes "Installable Android APK. Build mode: ${{ inputs.build_mode }}${{ inputs.api_url && format('. API: {0}', inputs.api_url) || '. Standalone UI demo; no backend required.' }}"

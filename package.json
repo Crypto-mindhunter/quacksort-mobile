@@ -30,6 +30,7 @@
     "typecheck": "tsc --noEmit",
     "build:web": "expo export --platform web",
     "build:apk": "npx --yes eas-cli@latest build --platform android --profile preview",
+    "build:demo-apk": "npx --yes eas-cli@latest build --platform android --profile demo",
     "build:aab": "npx --yes eas-cli@latest build --platform android --profile production"
   },
   "engines": {

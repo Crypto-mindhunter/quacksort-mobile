@@ -59,6 +59,7 @@ import { albums, people, recentActivity, type Person } from './src/data';
 import { PhotoMosaic } from './src/PhotoMosaic';
 import { colors } from './src/theme';
 import { SmartImage } from './src/ui/SmartImage';
+import { demoAlbums, demoEvent, demoPeople, demoPhotos } from './src/demo';
 import {
   absoluteApiUrl,
   createEvent as createBackendEvent,
@@ -81,6 +82,7 @@ import {
   type ApiPhoto,
   type SortJob,
   getAlbum,
+  DEMO_MODE,
 } from './src/api';
 
 type Screen = 'home' | 'sort' | 'people' | 'albums' | 'more';
@@ -417,7 +419,7 @@ function HomeScreen({
                   style={({ pressed }) => [styles.homePhotoPressable, pressed && styles.pressed]}
                 >
                   <SmartImage
-                    source={{ uri: absoluteApiUrl(photo.thumbnail_url) }}
+                    source={photo.local_thumbnail ?? { uri: absoluteApiUrl(photo.thumbnail_url) }}
                     style={styles.homePhotoImage}
                     resizeMode="cover"
                   />
@@ -679,7 +681,7 @@ function SortScreen({
             {backendPhotos.slice(0, 3).map((photo) => (
               <SmartImage
                 key={photo.id}
-                source={{ uri: absoluteApiUrl(photo.thumbnail_url) }}
+                source={photo.local_thumbnail ?? { uri: absoluteApiUrl(photo.thumbnail_url) }}
                 style={styles.sortSourceImage}
                 resizeMode="cover"
               />
@@ -849,7 +851,11 @@ function AlbumsScreen({
         photos: album.photo_count,
         kind: album.person_ids.length ? `${album.person_ids.length} people` : 'Quality collection',
         colors: albums[index % albums.length].colors,
-        coverUrl: album.cover_url ? absoluteApiUrl(album.cover_url) : undefined,
+        coverUrl: album.cover_url
+          ? DEMO_MODE && album.cover_url.startsWith('demo:')
+            ? album.cover_url
+            : absoluteApiUrl(album.cover_url)
+          : undefined,
         score: Math.round((album.top_score || 0) * 100),
       }))
     : albums;
@@ -874,7 +880,7 @@ function AlbumsScreen({
       >
         {bestPhoto ? (
           <SmartImage
-            source={{ uri: absoluteApiUrl(bestPhoto.thumbnail_url) }}
+            source={bestPhoto.local_thumbnail ?? { uri: absoluteApiUrl(bestPhoto.thumbnail_url) }}
             style={styles.featuredAlbumImage}
             resizeMode="cover"
           />
@@ -917,7 +923,7 @@ function AlbumsScreen({
                 style={({ pressed }) => [styles.rankedPhotoTile, pressed && styles.pressed]}
               >
                 <SmartImage
-                  source={{ uri: absoluteApiUrl(photo.thumbnail_url) }}
+                  source={photo.local_thumbnail ?? { uri: absoluteApiUrl(photo.thumbnail_url) }}
                   style={styles.rankedPhotoImage}
                   resizeMode="cover"
                 />
@@ -951,7 +957,11 @@ function AlbumsScreen({
             <View style={styles.albumCover}>
               {'coverUrl' in album && album.coverUrl ? (
                 <SmartImage
-                  source={{ uri: album.coverUrl }}
+                  source={
+                    album.coverUrl?.startsWith('demo:')
+                      ? demoPhotos.find((photo) => photo.thumbnail_url === album.coverUrl)?.local_thumbnail
+                      : { uri: album.coverUrl }
+                  }
                   style={styles.albumCoverImage}
                   resizeMode="cover"
                 />
@@ -1466,7 +1476,7 @@ function AppSheet({
                 style={({ pressed }) => [styles.personPhotoTile, pressed && styles.pressed]}
               >
                 <SmartImage
-                  source={{ uri: absoluteApiUrl(photo.thumbnail_url) }}
+                  source={photo.local_thumbnail ?? { uri: absoluteApiUrl(photo.thumbnail_url) }}
                   style={styles.personPhotoImage}
                   resizeMode="cover"
                 />
@@ -1577,7 +1587,10 @@ function AppSheet({
         {selectedGalleryPhoto ? (
           <View>
             <SmartImage
-              source={{ uri: absoluteApiUrl(selectedGalleryPhoto.thumbnail_url) }}
+              source={
+                selectedGalleryPhoto.local_thumbnail ??
+                { uri: absoluteApiUrl(selectedGalleryPhoto.thumbnail_url) }
+              }
               style={styles.galleryHeroImage}
               resizeMode="contain"
             />
@@ -1613,7 +1626,7 @@ function AppSheet({
                 style={({ pressed }) => [styles.galleryTile, pressed && styles.pressed]}
               >
                 <SmartImage
-                  source={{ uri: absoluteApiUrl(photo.thumbnail_url) }}
+                  source={photo.local_thumbnail ?? { uri: absoluteApiUrl(photo.thumbnail_url) }}
                   style={styles.galleryImage}
                   resizeMode="cover"
                 />
@@ -1775,14 +1788,24 @@ export default function App() {
   const [personPhotos, setPersonPhotos] = useState<ApiPhoto[]>([]);
   const [toast, setToast] = useState('');
   const [serverOnline, setServerOnline] = useState(false);
-  const [backendEvent, setBackendEvent] = useState<ApiEvent | null>(null);
-  const [backendPeople, setBackendPeople] = useState<Person[] | null>(null);
-  const [backendAlbums, setBackendAlbums] = useState<ApiAlbum[] | null>(null);
-  const [backendPhotos, setBackendPhotos] = useState<ApiPhoto[] | null>(null);
+  const [backendEvent, setBackendEvent] = useState<ApiEvent | null>(
+    DEMO_MODE ? demoEvent : null,
+  );
+  const [backendPeople, setBackendPeople] = useState<Person[] | null>(
+    DEMO_MODE ? demoPeople : null,
+  );
+  const [backendAlbums, setBackendAlbums] = useState<ApiAlbum[] | null>(
+    DEMO_MODE ? demoAlbums : null,
+  );
+  const [backendPhotos, setBackendPhotos] = useState<ApiPhoto[] | null>(
+    DEMO_MODE ? demoPhotos : null,
+  );
   const [galleryTitle, setGalleryTitle] = useState('Best of this event');
   const [galleryPhotos, setGalleryPhotos] = useState<ApiPhoto[]>([]);
   const [syncRevision, setSyncRevision] = useState('');
-  const [favoritePhotoIds, setFavoritePhotoIds] = useState<string[]>([]);
+  const [favoritePhotoIds, setFavoritePhotoIds] = useState<string[]>(
+    DEMO_MODE ? demoPhotos.filter((photo) => photo.is_favorite).map((photo) => photo.id) : [],
+  );
   const fade = useRef(new Animated.Value(1)).current;
   const translate = useRef(new Animated.Value(0)).current;
 
@@ -1855,6 +1878,7 @@ export default function App() {
   }, [backendEvent?.id, serverOnline]);
 
   useEffect(() => {
+    if (DEMO_MODE) return;
     let cancelled = false;
     const connect = async () => {
       const online = await healthCheck();
@@ -1946,6 +1970,14 @@ export default function App() {
   const toggleFavorite = useCallback(
     async (photoId: string) => {
       if (!backendEvent) return;
+      if (DEMO_MODE && !serverOnline) {
+        const favorite = !favoritePhotoIds.includes(photoId);
+        setFavoritePhotoIds((current) =>
+          favorite ? [...current, photoId] : current.filter((id) => id !== photoId),
+        );
+        showSuccess(favorite ? 'Photo saved to favorites' : 'Photo removed from favorites');
+        return;
+      }
       const favorite = !favoritePhotoIds.includes(photoId);
       const result = await updatePhotoFavorites(
         backendEvent.id,
@@ -1955,7 +1987,7 @@ export default function App() {
       setFavoritePhotoIds(result.photo_ids);
       showSuccess(favorite ? 'Photo saved to favorites' : 'Photo removed from favorites');
     },
-    [backendEvent, favoritePhotoIds, showSuccess],
+    [backendEvent, favoritePhotoIds, serverOnline, showSuccess],
   );
 
   const openGallery = useCallback(
@@ -1972,6 +2004,15 @@ export default function App() {
         setSheet('gallery');
         return;
       }
+      if (DEMO_MODE && !serverOnline) {
+        const album = demoAlbums.find((item) => item.id === albumId);
+        if (album) {
+          setGalleryTitle(album.name);
+          setGalleryPhotos(album.photos || []);
+          setSheet('gallery');
+        }
+        return;
+      }
       try {
         const album = await getAlbum(backendEvent.id, albumId);
         setGalleryTitle(album.name);
@@ -1981,7 +2022,7 @@ export default function App() {
         showSuccess(error instanceof Error ? error.message : 'Could not open album');
       }
     },
-    [backendEvent, backendPhotos, showSuccess],
+    [backendEvent, backendPhotos, serverOnline, showSuccess],
   );
 
   const openPhoto = useCallback(
@@ -2033,7 +2074,7 @@ export default function App() {
           ) : null}
           {screen === 'sort' ? (
             <SortScreen
-              eventId={backendEvent?.id || null}
+              eventId={serverOnline ? backendEvent?.id || null : null}
               eventPhotoCount={backendEvent?.photo_count || 0}
               backendEvent={backendEvent}
               backendPhotos={backendPhotos}
@@ -2049,7 +2090,12 @@ export default function App() {
                 setSelectedPerson(person);
                 setPersonPhotos([]);
                 setSheet('person');
-                if (backendEvent) {
+                if (DEMO_MODE && !serverOnline) {
+                  const personIndex = Number(person.id.replace('demo-', '')) - 1;
+                  setPersonPhotos(
+                    demoPhotos.filter((photo) => photo.person_ids.includes(personIndex)),
+                  );
+                } else if (backendEvent && serverOnline) {
                   void listPersonPhotos(backendEvent.id, person.id)
                     .then(setPersonPhotos)
                     .catch(() => setPersonPhotos([]));

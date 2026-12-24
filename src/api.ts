@@ -1,5 +1,6 @@
 import { Platform } from 'react-native';
 
+export const DEMO_MODE = process.env.EXPO_PUBLIC_DEMO_MODE === 'true';
 const configuredUrl = process.env.EXPO_PUBLIC_API_URL?.replace(/\/$/, '');
 export const API_BASE_URL =
   configuredUrl ||
@@ -61,6 +62,7 @@ export type ApiPhoto = {
   };
   is_favorite: boolean;
   status: 'pending' | 'done' | 'failed';
+  local_thumbnail?: number;
 };
 
 export type SortJob = {

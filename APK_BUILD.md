@@ -14,7 +14,17 @@ Example:
 }
 ```
 
-## Build an internal APK
+## Build a standalone demo APK without a backend
+
+```bash
+npm run build:demo-apk
+```
+
+This APK uses bundled sample photos and simulated sorting. It is suitable for UI
+testing, sharing screenshots, and confirming installation on Android. Real desktop
+sync and backend processing are intentionally disabled.
+
+## Build an internal live-data APK
 
 1. Sign in to Expo: `npx --yes eas-cli@latest login`
 2. Initialize/link the EAS project: `npx --yes eas-cli@latest init`
