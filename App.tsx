@@ -75,6 +75,7 @@ import { checkForAppUpdate, downloadAndInstallAppUpdate } from './src/updates';
 import { loadLocalLibrary, removeStoredPhoto, saveLocalLibrary, storePickerPhoto } from './src/localLibrary';
 import {
   downloadSortingResources,
+  localClusterConfidence,
   recalculateLocalCentroids,
   sortPhotosOnDevice,
   sortingResourcesReady,
@@ -2371,7 +2372,7 @@ function QuackSortApp() {
           initials: existing?.initials || `Q${index + 1}`,
           photos: sortedDevicePhotos.filter((photo) => photo.person_ids.includes(clusterId))
             .length,
-          confidence: 82,
+          confidence: localClusterConfidence(sortState.facesByPhoto, clusterId),
           color: existing?.color || personColors[index % personColors.length],
           avatarUrl: existing?.avatarUrl,
         };

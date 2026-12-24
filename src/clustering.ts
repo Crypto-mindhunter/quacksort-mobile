@@ -1,10 +1,11 @@
 export type ClusterObservation = {
   embedding: number[];
   cluster: number;
+  photoId?: string;
 };
 
-export const CLUSTER_THRESHOLD = 0.42;
-const STRONG_CLUSTER_THRESHOLD = 0.55;
+export const CLUSTER_THRESHOLD = 0.34;
+const STRONG_CLUSTER_THRESHOLD = 0.5;
 
 export function cosine(left: number[], right: number[]): number {
   let dot = 0;
@@ -23,6 +24,7 @@ export function assignStableClusters<T extends ClusterObservation>(
   centroids: Record<string, number[]>,
   startingClusterId: number,
 ): number {
+  const claimedCentroids = new Set<string>();
   for (const observation of observations) {
     let bestCluster = -1;
     let bestSimilarity = CLUSTER_THRESHOLD;
@@ -34,6 +36,12 @@ export function assignStableClusters<T extends ClusterObservation>(
       }
     }
     observation.cluster = bestCluster;
+    const claim = observation.photoId ? `${observation.photoId}:${observation.cluster}` : null;
+    if (claim && bestCluster >= 0 && claimedCentroids.has(claim)) {
+      observation.cluster = -1;
+    } else if (claim && bestCluster >= 0) {
+      claimedCentroids.add(claim);
+    }
   }
 
   const unassigned = observations
@@ -48,11 +56,24 @@ export function assignStableClusters<T extends ClusterObservation>(
   const union = (left: number, right: number) => {
     const leftRoot = find(left);
     const rightRoot = find(right);
-    if (leftRoot !== rightRoot) parent[rightRoot] = leftRoot;
+    if (leftRoot === rightRoot) return;
+    const leftPhotos = new Set<string>();
+    const rightPhotos = new Set<string>();
+    for (let index = 0; index < unassigned.length; index += 1) {
+      const photoId = unassigned[index].observation.photoId;
+      if (!photoId) continue;
+      if (find(index) === leftRoot) leftPhotos.add(photoId);
+      if (find(index) === rightRoot) rightPhotos.add(photoId);
+    }
+    if ([...leftPhotos].some((photoId) => rightPhotos.has(photoId))) return;
+    parent[rightRoot] = leftRoot;
   };
   for (let left = 0; left < unassigned.length; left += 1) {
     for (let right = left + 1; right < unassigned.length; right += 1) {
       if (
+        (!unassigned[left].observation.photoId ||
+          !unassigned[right].observation.photoId ||
+          unassigned[left].observation.photoId !== unassigned[right].observation.photoId) &&
         cosine(
           unassigned[left].observation.embedding,
           unassigned[right].observation.embedding,
@@ -66,7 +87,12 @@ export function assignStableClusters<T extends ClusterObservation>(
     let leftBestIndex = -1;
     let leftBestSimilarity = CLUSTER_THRESHOLD;
     for (let right = 0; right < unassigned.length; right += 1) {
-      if (right === left) continue;
+      if (
+        right === left ||
+        (unassigned[left].observation.photoId &&
+          unassigned[right].observation.photoId &&
+          unassigned[left].observation.photoId === unassigned[right].observation.photoId)
+      ) continue;
       const similarity = cosine(
         unassigned[left].observation.embedding,
         unassigned[right].observation.embedding,
@@ -80,7 +106,13 @@ export function assignStableClusters<T extends ClusterObservation>(
     let rightBestIndex = -1;
     let rightBestSimilarity = CLUSTER_THRESHOLD;
     for (let index = 0; index < unassigned.length; index += 1) {
-      if (index === leftBestIndex) continue;
+      if (
+        index === leftBestIndex ||
+        (unassigned[leftBestIndex].observation.photoId &&
+          unassigned[index].observation.photoId &&
+          unassigned[leftBestIndex].observation.photoId ===
+            unassigned[index].observation.photoId)
+      ) continue;
       const similarity = cosine(
         unassigned[leftBestIndex].observation.embedding,
         unassigned[index].observation.embedding,

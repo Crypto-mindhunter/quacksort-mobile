@@ -6,7 +6,7 @@ import jpeg from 'jpeg-js';
 import { sha256File } from 'quacksort-file-hash';
 import type { ApiPhoto } from './api';
 import type { LocalSortState } from './sortTypes';
-import { assignStableClusters } from './clustering';
+import { assignStableClusters, cosine } from './clustering';
 
 const MODEL_URL =
   'https://github.com/deepinsight/insightface/releases/download/model-zoo/buffalo_l.zip';
@@ -17,7 +17,7 @@ const MODEL_NAMES = ['det_10g.onnx', 'w600k_r50.onnx', '2d106det.onnx'] as const
 const MODEL_METADATA_NAMES = ['MODEL.LICENSE', 'manifest.json'] as const;
 const MODEL_DIRECTORY = new Directory(Paths.document, 'quacksort-models', 'buffalo_l');
 const MODEL_STATUS_FILE = new File(MODEL_DIRECTORY, 'ready.json');
-const MODEL_VERSION = 'buffalo_l@model-zoo-2026-09-03';
+const MODEL_VERSION = 'buffalo_l@model-zoo-2026-09-03+clusters-v3';
 
 type RawImage = {
   rgba: Uint8Array;
@@ -325,6 +325,24 @@ export function recalculateLocalCentroids(
       return [String(cluster), centroid.map((value) => value / norm)];
     }),
   );
+}
+
+export function localClusterConfidence(
+  facesByPhoto: LocalSortState['facesByPhoto'],
+  clusterId: number,
+): number {
+  const centroids = recalculateLocalCentroids(facesByPhoto);
+  const centroid = centroids[String(clusterId)];
+  if (!centroid) return 0;
+  const matching = Object.values(facesByPhoto)
+    .flat()
+    .filter((face) => face.cluster === clusterId);
+  if (!matching.length) return 0;
+  const average = matching.reduce(
+    (sum, face) => sum + cosine(face.embedding, centroid),
+    0,
+  ) / matching.length;
+  return Math.round(Math.max(0, Math.min(100, average * 100)));
 }
 
 function qualityScore(image: RawImage, faces: FaceDetection[]): number {
