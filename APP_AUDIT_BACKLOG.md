@@ -40,6 +40,7 @@ Status: code complete; Pixel incremental/rerun validation pending
 - Store the stable model identity with each embedding.
 - Reuse existing centroids and person IDs during incremental sorting.
 - Preserve user-renamed people across reruns.
+- Use strong direct matches plus reciprocal nearest-neighbor matching for pose/lighting variation.
 
 Acceptance:
 

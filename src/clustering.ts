@@ -3,7 +3,8 @@ export type ClusterObservation = {
   cluster: number;
 };
 
-export const CLUSTER_THRESHOLD = 0.55;
+export const CLUSTER_THRESHOLD = 0.42;
+const STRONG_CLUSTER_THRESHOLD = 0.55;
 
 export function cosine(left: number[], right: number[]): number {
   let dot = 0;
@@ -55,11 +56,41 @@ export function assignStableClusters<T extends ClusterObservation>(
         cosine(
           unassigned[left].observation.embedding,
           unassigned[right].observation.embedding,
-        ) >= CLUSTER_THRESHOLD
+        ) >= STRONG_CLUSTER_THRESHOLD
       ) {
         union(left, right);
       }
     }
+  }
+  for (let left = 0; left < unassigned.length; left += 1) {
+    let leftBestIndex = -1;
+    let leftBestSimilarity = CLUSTER_THRESHOLD;
+    for (let right = 0; right < unassigned.length; right += 1) {
+      if (right === left) continue;
+      const similarity = cosine(
+        unassigned[left].observation.embedding,
+        unassigned[right].observation.embedding,
+      );
+      if (similarity >= leftBestSimilarity) {
+        leftBestSimilarity = similarity;
+        leftBestIndex = right;
+      }
+    }
+    if (leftBestIndex === -1) continue;
+    let rightBestIndex = -1;
+    let rightBestSimilarity = CLUSTER_THRESHOLD;
+    for (let index = 0; index < unassigned.length; index += 1) {
+      if (index === leftBestIndex) continue;
+      const similarity = cosine(
+        unassigned[leftBestIndex].observation.embedding,
+        unassigned[index].observation.embedding,
+      );
+      if (similarity >= rightBestSimilarity) {
+        rightBestSimilarity = similarity;
+        rightBestIndex = index;
+      }
+    }
+    if (rightBestIndex === left) union(left, leftBestIndex);
   }
   const rootToCluster = new Map<number, number>();
   let nextClusterId = startingClusterId;
