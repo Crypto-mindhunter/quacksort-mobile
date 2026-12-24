@@ -66,11 +66,10 @@ import {
   SafeAreaView,
   useSafeAreaInsets,
 } from 'react-native-safe-area-context';
-import { albums, people, recentActivity, type Person } from './src/data';
+import { albumPalettes, personColors, type Person } from './src/data';
 import { PhotoMosaic } from './src/PhotoMosaic';
 import { colors } from './src/theme';
 import { SmartImage } from './src/ui/SmartImage';
-import { demoAlbums, demoEvent, demoPeople, demoPhotos } from './src/demo';
 import packageInfo from './package.json';
 import { checkForAppUpdate, downloadAndInstallAppUpdate } from './src/updates';
 import { loadLocalLibrary, removeStoredPhoto, saveLocalLibrary, storePickerPhoto } from './src/localLibrary';
@@ -342,7 +341,7 @@ function AppHeader({
           onPress={onProfile}
           style={({ pressed }) => [styles.profileButton, pressed && styles.pressed]}
         >
-          <Text style={styles.profileText}>AR</Text>
+          <Text style={styles.profileText}>ME</Text>
         </Pressable>
       </View>
     </View>
@@ -824,7 +823,7 @@ function SortScreen({
           <View style={styles.photoCountBadge}>
             <Images size={16} color={colors.teal} />
             <Text style={styles.photoCountText}>
-              {importedPhotos || eventPhotoCount || 248}
+              {importedPhotos || eventPhotoCount}
             </Text>
           </View>
         </View>
@@ -922,7 +921,7 @@ function PeopleScreen({
   backendPeople: Person[] | null;
 }) {
   const [query, setQuery] = useState('');
-  const sourcePeople = backendPeople ?? people;
+  const sourcePeople = backendPeople || [];
   const visiblePeople = useMemo(
     () => sourcePeople.filter((person) => person.name.toLowerCase().includes(query.toLowerCase())),
     [query, sourcePeople],
@@ -1011,15 +1010,11 @@ function AlbumsScreen({
         name: album.name,
         photos: album.photo_count,
         kind: album.person_ids.length ? `${album.person_ids.length} people` : 'Quality collection',
-        colors: albums[index % albums.length].colors,
-        coverUrl: album.cover_url
-          ? DEMO_MODE && album.cover_url.startsWith('demo:')
-            ? album.cover_url
-            : absoluteApiUrl(album.cover_url)
-          : undefined,
+        colors: albumPalettes[index % albumPalettes.length],
+        coverUrl: album.cover_url ? absoluteApiUrl(album.cover_url) : undefined,
         score: Math.round((album.top_score || 0) * 100),
       }))
-    : albums;
+    : [];
   return (
     <ScrollView contentContainerStyle={styles.screenContent} showsVerticalScrollIndicator={false}>
       <View style={styles.albumIntroRow}>
@@ -1037,7 +1032,7 @@ function AlbumsScreen({
         style={styles.featuredAlbum}
         onPress={() => onOpenGallery()}
         accessibilityRole="button"
-        accessibilityLabel={`Open ${backendEvent ? 'best event photos' : 'all wedding moments'}`}
+        accessibilityLabel="Open all photos"
       >
         {bestPhoto ? (
           <SmartImage
@@ -1052,12 +1047,12 @@ function AlbumsScreen({
           <View style={styles.albumGradientContent}>
             <View>
               <Text style={styles.featuredAlbumTitle}>
-                {backendEvent ? 'Best of this event' : 'All wedding moments'}
+                My photo library
               </Text>
               <Text style={styles.featuredAlbumMeta}>
                 {bestPhoto
                   ? `Top quality · ${Math.round((bestPhoto.raw_quality.total_score || 0) * 100)} score`
-                  : `${backendEvent?.photo_count ?? 1248} photos · Updated today`}
+                  : `${backendPhotos?.length || 0} photos · On this device`}
               </Text>
             </View>
             <View style={styles.whiteIconCircle}>
@@ -1118,11 +1113,7 @@ function AlbumsScreen({
             <View style={styles.albumCover}>
               {'coverUrl' in album && album.coverUrl ? (
                 <SmartImage
-                  source={
-                    album.coverUrl?.startsWith('demo:')
-                      ? demoPhotos.find((photo) => photo.thumbnail_url === album.coverUrl)?.local_thumbnail
-                      : { uri: album.coverUrl }
-                  }
+                  source={{ uri: album.coverUrl }}
                   style={styles.albumCoverImage}
                   resizeMode="cover"
                 />
@@ -1265,10 +1256,10 @@ function MoreScreen({
   return (
     <ScrollView contentContainerStyle={styles.screenContent} showsVerticalScrollIndicator={false}>
       <View style={styles.profileHero}>
-        <Avatar person={{ initials: 'AR', color: '#1F6F78' }} size={64} />
+        <Avatar person={{ initials: 'ME', color: '#1F6F78' }} size={64} />
         <View style={{ flex: 1 }}>
-          <Text style={styles.profileName}>Alex Rivera</Text>
-          <Text style={styles.profileMeta}>Event organizer</Text>
+          <Text style={styles.profileName}>My gallery</Text>
+          <Text style={styles.profileMeta}>Private on this device</Text>
         </View>
         <Settings2 size={21} color={colors.muted} />
       </View>
@@ -1315,6 +1306,66 @@ function MoreScreen({
   );
 }
 
+function BottomNavItem({
+  active,
+  label,
+  icon: Icon,
+  onPress,
+}: {
+  active: boolean;
+  label: string;
+  icon: LucideIcon;
+  onPress: () => void;
+}) {
+  const scale = useRef(new Animated.Value(active ? 1.04 : 1)).current;
+
+  useEffect(() => {
+    Animated.spring(scale, {
+      toValue: active ? 1.04 : 1,
+      damping: 16,
+      stiffness: 220,
+      useNativeDriver: nativeAnimations,
+    }).start();
+  }, [active, scale]);
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected: active }}
+      onPressIn={() => {
+        Animated.spring(scale, {
+          toValue: 0.92,
+          damping: 15,
+          stiffness: 320,
+          useNativeDriver: nativeAnimations,
+        }).start();
+      }}
+      onPressOut={() => {
+        Animated.spring(scale, {
+          toValue: active ? 1.04 : 1,
+          damping: 16,
+          stiffness: 220,
+          useNativeDriver: nativeAnimations,
+        }).start();
+      }}
+      onPress={onPress}
+      style={styles.navItem}
+    >
+      <Animated.View style={[styles.navItemContent, { transform: [{ scale }] }]}>
+        <View style={[styles.navIcon, active && styles.navIconActive]}>
+          <Icon
+            size={21}
+            color={active ? colors.tealDark : colors.muted}
+            strokeWidth={active ? 2.8 : 2}
+          />
+        </View>
+        <Text style={[styles.navLabel, active && styles.navLabelActive]}>{label}</Text>
+        <View style={[styles.activeNavDot, !active && styles.activeNavDotHidden]} />
+      </Animated.View>
+    </Pressable>
+  );
+}
+
 function BottomNav({
   current,
   onChange,
@@ -1334,44 +1385,15 @@ function BottomNav({
   return (
     <View style={[styles.bottomNavWrap, { paddingBottom: Math.max(8, insets.bottom + 6) }]}>
       <View style={styles.bottomNav}>
-        {items.map(({ screen, label, icon: Icon }) => {
-          const active = screen === current;
-          return (
-            <Pressable
-              key={screen}
-              accessibilityRole="button"
-              accessibilityState={{ selected: active }}
-              onPress={() => onChange(screen)}
-              style={({ pressed }) => [
-                styles.navItem,
-                screen === 'sort' && styles.navItemSort,
-                pressed && styles.pressed,
-              ]}
-            >
-              <View style={[styles.navIcon, screen === 'sort' && styles.navIconSort]}>
-                {screen === 'sort' ? (
-                  <Image source={brandDuck} style={styles.navDuck} resizeMode="contain" />
-                ) : (
-                  <Icon
-                    size={21}
-                    color={active ? colors.tealDark : colors.muted}
-                    strokeWidth={active ? 2.7 : 2}
-                  />
-                )}
-                {active && screen !== 'sort' ? <View style={styles.activeNavDot} /> : null}
-              </View>
-              <Text
-                style={[
-                  styles.navLabel,
-                  (active || screen === 'sort') && styles.navLabelActive,
-                  screen === 'sort' && styles.navLabelSort,
-                ]}
-              >
-                {label}
-              </Text>
-            </Pressable>
-          );
-        })}
+        {items.map(({ screen, label, icon }) => (
+          <BottomNavItem
+            key={screen}
+            active={screen === current}
+            label={label}
+            icon={icon}
+            onPress={() => onChange(screen)}
+          />
+        ))}
       </View>
     </View>
   );
@@ -1493,6 +1515,9 @@ function AppSheet({
   favoritePhotoIds,
   onToggleFavorite,
   onDeletePhoto,
+  onRenamePerson,
+  onDeletePerson,
+  availablePeople,
 }: {
   sheet: Sheet;
   person: Person | null;
@@ -1510,6 +1535,9 @@ function AppSheet({
   favoritePhotoIds: string[];
   onToggleFavorite: (photoId: string) => Promise<void>;
   onDeletePhoto: (photo: ApiPhoto) => Promise<void>;
+  onRenamePerson: (person: Person, name: string) => void;
+  onDeletePerson: (person: Person) => void;
+  availablePeople: Person[];
 }) {
   const [eventName, setEventName] = useState('');
   const [eventDate, setEventDate] = useState('');
@@ -1518,6 +1546,7 @@ function AppSheet({
   const [albumDescription, setAlbumDescription] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [selectedGalleryPhoto, setSelectedGalleryPhoto] = useState<ApiPhoto | null>(null);
+  const [personName, setPersonName] = useState('');
 
   useEffect(() => {
     if (sheet !== 'gallery') {
@@ -1526,6 +1555,10 @@ function AppSheet({
     }
     setSelectedGalleryPhoto(galleryPhotos.length === 1 ? galleryPhotos[0] : null);
   }, [sheet, galleryPhotos]);
+
+  useEffect(() => {
+    setPersonName(person?.name || '');
+  }, [person?.id]);
 
   if (!sheet) return null;
 
@@ -1543,8 +1576,8 @@ function AppSheet({
         <View style={styles.selectedEvent}>
           <PhotoMosaic compact />
           <View style={styles.selectedEventInfo}>
-            <Text style={styles.selectedEventTitle}>Maya & Alex’s wedding</Text>
-            <Text style={styles.selectedEventMeta}>1,248 photos · 18 people</Text>
+            <Text style={styles.selectedEventTitle}>My device gallery</Text>
+            <Text style={styles.selectedEventMeta}>Private local storage</Text>
             <View style={styles.selectedPill}>
               <Check size={12} color={colors.tealDark} />
               <Text style={styles.selectedPillText}>Active event</Text>
@@ -1569,7 +1602,7 @@ function AppSheet({
       <View>
         <Field
           label="Event name"
-          placeholder="e.g. Maya & Alex’s wedding"
+          placeholder="e.g. Family trip"
           value={eventName}
           onChangeText={setEventName}
         />
@@ -1669,14 +1702,14 @@ function AppSheet({
         </View>
         <View style={styles.fieldRow}>
           <View style={{ flex: 1 }}>
-            <Field label="First name" placeholder="Maya" />
+            <Field label="First name" placeholder="First name" />
           </View>
           <View style={{ flex: 1 }}>
-            <Field label="Last name" placeholder="Patel" />
+            <Field label="Last name" placeholder="Last name" />
           </View>
         </View>
         <Field label="Email (optional)" placeholder="maya@example.com" keyboardType="email-address" />
-        <Button icon={UserPlus} onPress={() => submit('Maya’s enrollment saved')}>
+        <Button icon={UserPlus} onPress={() => submit('Enrollment workflow is ready for the sorting pipeline')}>
           Add to event
         </Button>
       </View>
@@ -1718,7 +1751,7 @@ function AppSheet({
         ) : (
           <View style={styles.personPhotosLoading}>
             <Images size={28} color={colors.muted} />
-            <Text style={styles.personPhotosLoadingText}>Loading this person’s photos…</Text>
+            <Text style={styles.personPhotosLoadingText}>No photos matched this person yet.</Text>
           </View>
         )}
         <View style={styles.personTags}>
@@ -1729,8 +1762,41 @@ function AppSheet({
             <Text style={styles.personTagText}>{person.confidence}% cohesion</Text>
           </View>
         </View>
+        <Field
+          label="Person name"
+          placeholder="Enter a name"
+          value={personName}
+          onChangeText={setPersonName}
+        />
+        <Button
+          icon={Check}
+          disabled={!personName.trim() || personName.trim() === person.name}
+          onPress={() => {
+            onRenamePerson(person, personName.trim());
+          }}
+        >
+          Save name
+        </Button>
+        <View style={{ height: 10 }} />
         <Button icon={Send} onPress={() => onOpen('share')}>
           Share this gallery
+        </Button>
+        <View style={{ height: 10 }} />
+        <Button
+          variant="quiet"
+          icon={X}
+          onPress={() => {
+            Alert.alert(
+              `Delete ${person.name}?`,
+              'This removes the person group and name. Your photos remain in the gallery and return to pending.',
+              [
+                { text: 'Cancel', style: 'cancel' },
+                { text: 'Delete person', style: 'destructive', onPress: () => onDeletePerson(person) },
+              ],
+            );
+          }}
+        >
+          Delete person
         </Button>
       </View>
     );
@@ -1741,29 +1807,28 @@ function AppSheet({
     subtitle = 'Collections of everyone found in the same frame.';
     content = (
       <View>
-        <View style={styles.groupCard}>
-          <PhotoMosaic compact />
-          <View style={styles.groupCardInfo}>
-            <Text style={styles.groupCardTitle}>The wedding party</Text>
-            <Text style={styles.groupCardMeta}>8 people · 64 photos</Text>
-            <View style={styles.groupAvatars}>
-              {people.slice(0, 5).map((groupPerson, index) => (
-                <View key={groupPerson.id} style={{ marginLeft: index ? -10 : 0 }}>
-                  <Avatar person={groupPerson} size={34} />
-                </View>
-              ))}
+        {availablePeople.length ? (
+          <View style={styles.groupCard}>
+            <PhotoMosaic compact />
+            <View style={styles.groupCardInfo}>
+              <Text style={styles.groupCardTitle}>Your sorted people</Text>
+              <Text style={styles.groupCardMeta}>{availablePeople.length} people found</Text>
+              <View style={styles.groupAvatars}>
+                {availablePeople.slice(0, 5).map((groupPerson, index) => (
+                  <View key={groupPerson.id} style={{ marginLeft: index ? -10 : 0 }}>
+                    <Avatar person={groupPerson} size={34} />
+                  </View>
+                ))}
+              </View>
             </View>
           </View>
-        </View>
-        <View style={styles.groupCard}>
-          <LinearGradient colors={['#FFE9B0', '#E1F0EA']} style={styles.groupThumb}>
-            <HeartHandshake size={32} color={colors.teal} />
-          </LinearGradient>
-          <View style={styles.groupCardInfo}>
-            <Text style={styles.groupCardTitle}>College friends</Text>
-            <Text style={styles.groupCardMeta}>5 people · 28 photos</Text>
+        ) : (
+          <View style={styles.emptyState}>
+            <HeartHandshake size={28} color={colors.muted} />
+            <Text style={styles.emptyTitle}>No groups yet</Text>
+            <Text style={styles.emptyText}>Import and sort photos to discover groups.</Text>
           </View>
-        </View>
+        )}
       </View>
     );
   }
@@ -1945,7 +2010,7 @@ function AppSheet({
         </View>
         <Field
           label="Album name"
-          placeholder="e.g. Best of the wedding"
+          placeholder="e.g. Favorite moments"
           value={albumName}
           onChangeText={setAlbumName}
         />
@@ -1987,8 +2052,8 @@ function AppSheet({
             <ShieldCheck size={24} color={colors.teal} />
           </View>
           <View>
-            <Text style={styles.sharePersonTitle}>Maya’s wedding photos</Text>
-            <Text style={styles.sharePersonMeta}>86 photos · Private link</Text>
+            <Text style={styles.sharePersonTitle}>Selected photos</Text>
+            <Text style={styles.sharePersonMeta}>Private on-device selection</Text>
           </View>
         </View>
         <Pressable style={styles.optionRow}>
@@ -2035,28 +2100,19 @@ function QuackSortApp() {
   const [personPhotos, setPersonPhotos] = useState<ApiPhoto[]>([]);
   const [toast, setToast] = useState('');
   const [serverOnline, setServerOnline] = useState(false);
-  const [backendEvent, setBackendEvent] = useState<ApiEvent | null>(
-    DEMO_MODE ? demoEvent : null,
-  );
-  const [backendPeople, setBackendPeople] = useState<Person[] | null>(
-    DEMO_MODE ? demoPeople : null,
-  );
-  const [backendAlbums, setBackendAlbums] = useState<ApiAlbum[] | null>(
-    DEMO_MODE ? demoAlbums : null,
-  );
+  const [backendEvent, setBackendEvent] = useState<ApiEvent | null>(null);
+  const [backendPeople, setBackendPeople] = useState<Person[] | null>(null);
+  const [backendAlbums, setBackendAlbums] = useState<ApiAlbum[] | null>(null);
   const [localAlbums, setLocalAlbums] = useState<ApiAlbum[]>([]);
-  const [backendPhotos, setBackendPhotos] = useState<ApiPhoto[] | null>(
-    DEMO_MODE ? demoPhotos : null,
-  );
+  const [backendPhotos, setBackendPhotos] = useState<ApiPhoto[] | null>([]);
+  const [localPeople, setLocalPeople] = useState<Person[]>([]);
   const [devicePhotos, setDevicePhotos] = useState<ApiPhoto[]>([]);
   const devicePhotosRef = useRef<ApiPhoto[]>([]);
   const [libraryReady, setLibraryReady] = useState(false);
   const [galleryTitle, setGalleryTitle] = useState('Best of this event');
   const [galleryPhotos, setGalleryPhotos] = useState<ApiPhoto[]>([]);
   const [syncRevision, setSyncRevision] = useState('');
-  const [favoritePhotoIds, setFavoritePhotoIds] = useState<string[]>(
-    DEMO_MODE ? demoPhotos.filter((photo) => photo.is_favorite).map((photo) => photo.id) : [],
-  );
+  const [favoritePhotoIds, setFavoritePhotoIds] = useState<string[]>([]);
   const fade = useRef(new Animated.Value(1)).current;
   const translate = useRef(new Animated.Value(0)).current;
   const visiblePhotos = useMemo(
@@ -2066,6 +2122,10 @@ function QuackSortApp() {
   const visibleAlbums = useMemo(
     () => [...localAlbums, ...(backendAlbums || [])],
     [backendAlbums, localAlbums],
+  );
+  const visiblePeople = useMemo(
+    () => [...(backendPeople || []), ...localPeople],
+    [backendPeople, localPeople],
   );
 
   useEffect(() => {
@@ -2084,6 +2144,7 @@ function QuackSortApp() {
           ...new Set([...current, ...stored.favoritePhotoIds]),
         ]);
         setLocalAlbums(stored.albums);
+        setLocalPeople(stored.people);
       })
       .catch((error) => {
         if (!cancelled) {
@@ -2105,11 +2166,16 @@ function QuackSortApp() {
 
   useEffect(() => {
     if (!libraryReady) return;
-    void saveLocalLibrary({ photos: devicePhotos, favoritePhotoIds, albums: localAlbums }).catch((error) => {
+    void saveLocalLibrary({
+      photos: devicePhotos,
+      favoritePhotoIds,
+      albums: localAlbums,
+      people: localPeople,
+    }).catch((error) => {
       console.error('Could not save local gallery', error);
       setToast('Could not save gallery changes on this device');
     });
-  }, [devicePhotos, favoritePhotoIds, libraryReady, localAlbums]);
+  }, [devicePhotos, favoritePhotoIds, libraryReady, localAlbums, localPeople]);
 
   const changeScreen = (next: Screen) => {
     if (next === screen) return;
@@ -2267,30 +2333,68 @@ function QuackSortApp() {
   );
 
   const applyLocalSortResults = useCallback((sorted: ApiPhoto[]) => {
-    setDevicePhotos(sorted.filter((photo) => photo.id.startsWith('device-')));
+    const sortedDevicePhotos = sorted.filter((photo) => photo.id.startsWith('device-'));
+    setDevicePhotos(sortedDevicePhotos);
     const clusterIds = [
       ...new Set(
-        sorted
-          .filter((photo) => photo.id.startsWith('device-'))
+        sortedDevicePhotos
           .flatMap((photo) => photo.person_ids),
       ),
     ].sort((left, right) => left - right);
-    if (clusterIds.length) {
-      const localPeople: Person[] = clusterIds.map((clusterId, index) => ({
-        id: `local-${clusterId}`,
-        name: `Quack ${index + 1}`,
-        initials: `Q${index + 1}`,
-        photos: sorted.filter(
-          (photo) =>
-            photo.id.startsWith('device-') && photo.person_ids.includes(clusterId),
-        ).length,
-        confidence: 82,
-        color: people[index % people.length].color,
-        avatarUrl: undefined,
-      }));
-      setBackendPeople([...(DEMO_MODE ? demoPeople : []), ...localPeople]);
-    }
+    setLocalPeople((current) =>
+      clusterIds.map((clusterId, index) => {
+        const existing = current.find((person) => person.id === `local-${clusterId}`);
+        return {
+          id: `local-${clusterId}`,
+          name: existing?.name || `Quack ${index + 1}`,
+          initials: existing?.initials || `Q${index + 1}`,
+          photos: sortedDevicePhotos.filter((photo) => photo.person_ids.includes(clusterId))
+            .length,
+          confidence: 82,
+          color: existing?.color || personColors[index % personColors.length],
+          avatarUrl: existing?.avatarUrl,
+        };
+      }),
+    );
   }, []);
+
+  const renamePerson = useCallback((person: Person, name: string) => {
+    const initials = name
+      .split(' ')
+      .filter(Boolean)
+      .map((part) => part[0])
+      .join('')
+      .slice(0, 2)
+      .toUpperCase();
+    const update = (item: Person) =>
+      item.id === person.id ? { ...item, name, initials } : item;
+    setLocalPeople((current) => current.map(update));
+    setSelectedPerson((current) => (current?.id === person.id ? update(current) : current));
+    showSuccess(`${person.name} renamed to ${name}`);
+  }, [showSuccess]);
+
+  const deletePerson = useCallback((person: Person) => {
+    const clusterId = person.id.startsWith('local-')
+      ? Number(person.id.replace('local-', ''))
+      : null;
+    setLocalPeople((current) => current.filter((item) => item.id !== person.id));
+    if (clusterId !== null) {
+      setDevicePhotos((current) =>
+        current.map((photo) => {
+          if (!photo.person_ids.includes(clusterId)) return photo;
+          const personIds = photo.person_ids.filter((id) => id !== clusterId);
+          return {
+            ...photo,
+            person_ids: personIds,
+            status: personIds.length ? photo.status : 'pending',
+          };
+        }),
+      );
+    }
+    setSelectedPerson(null);
+    setSheet(null);
+    showSuccess(`${person.name} removed; photos were kept`);
+  }, [showSuccess]);
 
   const refreshBackend = useCallback(async () => {
     if (!serverOnline || !backendEvent) return;
@@ -2315,7 +2419,7 @@ function QuackSortApp() {
             .toUpperCase() || `P${person.id}`,
         photos: person.photo_count,
         confidence: Math.max(0, Math.round((1 - person.cluster_radius) * 100)),
-        color: people[index % people.length].color,
+        color: personColors[index % personColors.length],
         avatarUrl: absoluteApiUrl(person.avatar_url),
       })),
     );
@@ -2435,8 +2539,7 @@ function QuackSortApp() {
 
   const toggleFavorite = useCallback(
     async (photoId: string) => {
-      if (!backendEvent) return;
-      if (DEMO_MODE && !serverOnline) {
+      if (!serverOnline || !backendEvent) {
         const favorite = !favoritePhotoIds.includes(photoId);
         setFavoritePhotoIds((current) =>
           favorite ? [...current, photoId] : current.filter((id) => id !== photoId),
@@ -2458,7 +2561,7 @@ function QuackSortApp() {
 
   const openGallery = useCallback(
     async (albumId?: string) => {
-      if (!backendEvent || !visiblePhotos.length) {
+      if (!visiblePhotos.length) {
         setGalleryTitle('Best of this event');
         setGalleryPhotos([]);
         setSheet('gallery');
@@ -2470,13 +2573,17 @@ function QuackSortApp() {
         setSheet('gallery');
         return;
       }
-      if (DEMO_MODE && !serverOnline) {
+      if (!serverOnline) {
         const album = visibleAlbums.find((item) => item.id === albumId);
         if (album) {
           setGalleryTitle(album.name);
           setGalleryPhotos(album.photos || []);
           setSheet('gallery');
         }
+        return;
+      }
+      if (!backendEvent) {
+        showSuccess('No active server event is available');
         return;
       }
       try {
@@ -2533,7 +2640,7 @@ function QuackSortApp() {
             <HomeScreen
               backendEvent={backendEvent}
               backendPhotos={visiblePhotos}
-              backendPeople={backendPeople}
+              backendPeople={visiblePeople}
               onOpenPhoto={openPhoto}
               onImportPhotos={() => void importDevicePhotos()}
               favoritePhotoIds={favoritePhotoIds}
@@ -2545,7 +2652,7 @@ function QuackSortApp() {
               eventPhotoCount={visiblePhotos.length}
               backendEvent={backendEvent}
               backendPhotos={visiblePhotos}
-              peopleCount={backendPeople?.length ?? backendEvent?.people_count ?? 0}
+              peopleCount={visiblePeople.length}
               onRefresh={() => void refreshBackend()}
               onNotify={showSuccess}
               onDevicePhotosSelected={addDevicePhotos}
@@ -2554,23 +2661,16 @@ function QuackSortApp() {
           ) : null}
           {screen === 'people' ? (
             <PeopleScreen
-              backendPeople={backendPeople}
+              backendPeople={visiblePeople}
               openPerson={(person) => {
                 setSelectedPerson(person);
                 setPersonPhotos([]);
                 setSheet('person');
-                if (DEMO_MODE && !serverOnline) {
-                  if (person.id.startsWith('demo-')) {
-                    const personIndex = Number(person.id.replace('demo-', '')) - 1;
-                    setPersonPhotos(
-                      demoPhotos.filter((photo) => photo.person_ids.includes(personIndex)),
-                    );
-                  } else {
-                    const clusterId = Number(person.id.replace('local-', ''));
-                    setPersonPhotos(
-                      devicePhotos.filter((photo) => photo.person_ids.includes(clusterId)),
-                    );
-                  }
+                if (!serverOnline) {
+                  const clusterId = Number(person.id.replace('local-', ''));
+                  setPersonPhotos(
+                    devicePhotos.filter((photo) => photo.person_ids.includes(clusterId)),
+                  );
                 } else if (backendEvent && serverOnline) {
                   void listPersonPhotos(backendEvent.id, person.id)
                     .then(setPersonPhotos)
@@ -2585,7 +2685,7 @@ function QuackSortApp() {
               onCreate={() => setSheet('createAlbum')}
               backendAlbums={visibleAlbums}
               backendEvent={backendEvent}
-              backendPhotos={backendPhotos}
+              backendPhotos={visiblePhotos}
               onOpenGallery={(albumId) => void openGallery(albumId)}
             />
           ) : null}
@@ -2612,6 +2712,9 @@ function QuackSortApp() {
         favoritePhotoIds={favoritePhotoIds}
         onToggleFavorite={toggleFavorite}
         onDeletePhoto={deleteDevicePhoto}
+        onRenamePerson={renamePerson}
+        onDeletePerson={deletePerson}
+        availablePeople={visiblePeople}
       />
       {toast ? (
         <View style={[styles.toast, { top: insets.top + 12 }]}>
@@ -4052,42 +4155,31 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     height: '100%',
   },
-  navItemSort: {
-    marginTop: -28,
+  navItemContent: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    height: '100%',
   },
   navIcon: {
-    width: 34,
-    height: 28,
+    width: 38,
+    height: 32,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: 12,
     marginBottom: 1,
   },
-  navIconSort: {
-    width: 60,
-    height: 60,
-    borderRadius: 23,
-    backgroundColor: colors.yellow,
-    borderWidth: 2,
-    borderColor: colors.ink,
-    shadowColor: colors.ink,
-    shadowOpacity: 0.18,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 5 },
-    elevation: 8,
-    overflow: 'hidden',
-  },
-  navDuck: {
-    width: 51,
-    height: 51,
+  navIconActive: {
+    backgroundColor: colors.yellowSoft,
   },
   activeNavDot: {
-    position: 'absolute',
-    bottom: -5,
-    width: 4,
-    height: 4,
+    width: 14,
+    height: 3,
     borderRadius: 2,
     backgroundColor: colors.teal,
+    marginTop: 3,
+  },
+  activeNavDotHidden: {
+    backgroundColor: 'transparent',
   },
   navLabel: {
     color: colors.muted,
@@ -4098,9 +4190,6 @@ const styles = StyleSheet.create({
   navLabelActive: {
     color: colors.ink,
     fontWeight: '900',
-  },
-  navLabelSort: {
-    marginTop: 4,
   },
   modalRoot: {
     flex: 1,

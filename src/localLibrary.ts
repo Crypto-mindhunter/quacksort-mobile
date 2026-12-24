@@ -1,6 +1,7 @@
 import { Directory, File, Paths } from 'expo-file-system';
 import { Platform } from 'react-native';
 import type { ApiAlbum, ApiPhoto } from './api';
+import type { Person } from './data';
 
 const LIBRARY_KEY = 'quacksort.local-library.v1';
 const libraryDirectory = Platform.OS === 'web' ? null : new Directory(Paths.document, 'quacksort-gallery');
@@ -10,27 +11,30 @@ type LocalLibraryState = {
   photos: ApiPhoto[];
   favoritePhotoIds: string[];
   albums: ApiAlbum[];
+  people: Person[];
 };
 
 function readNativeState(): LocalLibraryState {
-  if (!manifestFile?.exists) return { photos: [], favoritePhotoIds: [], albums: [] };
+  if (!manifestFile?.exists) return { photos: [], favoritePhotoIds: [], albums: [], people: [] };
   const state = JSON.parse(manifestFile.textSync()) as Partial<LocalLibraryState>;
   return {
     photos: state.photos || [],
     favoritePhotoIds: state.favoritePhotoIds || [],
     albums: state.albums || [],
+    people: state.people || [],
   };
 }
 
 export async function loadLocalLibrary(): Promise<LocalLibraryState> {
   if (Platform.OS === 'web') {
     const saved = globalThis.localStorage?.getItem(LIBRARY_KEY);
-    if (!saved) return { photos: [], favoritePhotoIds: [], albums: [] };
+    if (!saved) return { photos: [], favoritePhotoIds: [], albums: [], people: [] };
     const state = JSON.parse(saved) as Partial<LocalLibraryState>;
     return {
       photos: state.photos || [],
       favoritePhotoIds: state.favoritePhotoIds || [],
       albums: state.albums || [],
+      people: state.people || [],
     };
   }
   return readNativeState();
