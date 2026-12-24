@@ -2,7 +2,7 @@
   "expo": {
     "name": "QuackSort",
     "slug": "quacksort-mobile",
-    "version": "1.0.3",
+    "version": "1.0.4",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -10,11 +10,11 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.quacksort.mobile",
-      "buildNumber": "4"
+      "buildNumber": "5"
     },
     "android": {
       "package": "com.quacksort.mobile",
-      "versionCode": 4,
+      "versionCode": 5,
       "adaptiveIcon": {
         "backgroundColor": "#FFC93C",
         "foregroundImage": "./assets/android-icon-foreground.png",

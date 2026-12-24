@@ -395,6 +395,22 @@ function HomeScreen({
         </View>
       ) : null}
 
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Add photos from this device"
+        onPress={onImportPhotos}
+        style={({ pressed }) => [styles.homeImportButton, pressed && styles.pressed]}
+      >
+        <View style={styles.homeImportIcon}>
+          <ImagePlus size={20} color={colors.tealDark} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.homeImportTitle}>Add photos from this device</Text>
+          <Text style={styles.homeImportText}>Private, local, and shown only in this app</Text>
+        </View>
+        <ChevronRight size={18} color={colors.muted} />
+      </Pressable>
+
       <View style={styles.heroCard}>
         {heroPhoto ? (
           <SmartImage
@@ -423,7 +439,7 @@ function HomeScreen({
 
       {libraryPhotos.length ? (
         <>
-          <SectionTitle title="All photos" action="+ Add device photos" onAction={onImportPhotos} />
+          <SectionTitle title="All photos" action={`${libraryPhotos.length} photos`} />
           <View style={styles.homePhotoGrid}>
             {libraryPhotos.map((photo, index) => (
               <Reveal
@@ -1176,7 +1192,7 @@ function BottomNav({
   ];
 
   return (
-    <View style={[styles.bottomNavWrap, { bottom: Math.max(8, insets.bottom + 6) }]}>
+    <View style={[styles.bottomNavWrap, { paddingBottom: Math.max(8, insets.bottom + 6) }]}>
       <View style={styles.bottomNav}>
         {items.map(({ screen, label, icon: Icon }) => {
           const active = screen === current;
@@ -2396,12 +2412,12 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: 18,
     paddingTop: 4,
-    paddingBottom: 142,
+    paddingBottom: 24,
   },
   screenContent: {
     paddingHorizontal: 18,
     paddingTop: 8,
-    paddingBottom: 142,
+    paddingBottom: 24,
   },
   eventSelector: {
     flexDirection: 'row',
@@ -2593,6 +2609,37 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.line,
     backgroundColor: colors.white,
+  },
+  homeImportButton: {
+    minHeight: 58,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+    marginBottom: 14,
+    paddingHorizontal: 13,
+    paddingVertical: 10,
+    borderRadius: 18,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
+  homeImportIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.yellowSoft,
+  },
+  homeImportTitle: {
+    color: colors.ink,
+    fontSize: 13,
+    fontWeight: '900',
+  },
+  homeImportText: {
+    color: colors.muted,
+    fontSize: 10,
+    marginTop: 2,
   },
   homeSortIcon: {
     width: 38,
@@ -3564,9 +3611,9 @@ const styles = StyleSheet.create({
     marginTop: 7,
   },
   bottomNavWrap: {
-    position: 'absolute',
-    left: 12,
-    right: 12,
+    marginHorizontal: 12,
+    paddingTop: 4,
+    backgroundColor: colors.canvas,
   },
   bottomNav: {
     height: 76,
