@@ -43,7 +43,10 @@ The repository includes `.github/workflows/android-apk-release.yml`.
 
 Every push to `demo-apk` builds a standalone demo APK, creates a versioned GitHub
 Release, and reuses the Gradle cache. The release tag is derived from
-`package.json` unless one is supplied manually.
+`package.json` unless one is supplied manually. Demo APKs compile for
+`arm64-v8a`, which is used by the Pixel test device and avoids spending time
+building unused x86 and 32-bit native variants. Manual live builds retain the
+full architecture set.
 
 The workflow also supports a manual live build. Run `Build Android APK Release`,
 choose `live`, and provide the public HTTPS API URL.
