@@ -1,13 +1,46 @@
 import { useEffect, useRef, useState } from 'react';
-import { Animated, Platform, type ImageProps, StyleSheet } from 'react-native';
+import {
+  AccessibilityInfo,
+  Animated,
+  Platform,
+  Pressable,
+  Text,
+  type ImageProps,
+  StyleSheet,
+  View,
+} from 'react-native';
 import { colors } from '../theme';
 
 export function SmartImage({ style, ...props }: ImageProps) {
   const [loaded, setLoaded] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const [reduceMotion, setReduceMotion] = useState(false);
   const opacity = useRef(new Animated.Value(0)).current;
   const pulse = useRef(new Animated.Value(0.45)).current;
+  const sourceKey = JSON.stringify(props.source);
 
   useEffect(() => {
+    setLoaded(false);
+    setFailed(false);
+    opacity.setValue(0);
+  }, [opacity, sourceKey]);
+
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    let active = true;
+    void AccessibilityInfo.isReduceMotionEnabled().then((enabled) => {
+      if (active) setReduceMotion(enabled);
+    });
+    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
+    return () => {
+      active = false;
+      subscription.remove();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (loaded || failed || reduceMotion) return;
     const animation = Animated.loop(
       Animated.sequence([
         Animated.timing(pulse, {
@@ -24,14 +57,33 @@ export function SmartImage({ style, ...props }: ImageProps) {
     );
     animation.start();
     return () => animation.stop();
-  }, [pulse]);
+  }, [failed, loaded, pulse, reduceMotion]);
 
   return (
-    <>
-      {!loaded ? <Animated.View style={[styles.skeleton, style, { opacity: pulse }]} /> : null}
+    <View style={style}>
+      {!loaded && !failed ? (
+        <Animated.View
+          style={[styles.skeleton, { opacity: reduceMotion ? 0.6 : pulse }]}
+        />
+      ) : null}
+      {failed ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Retry loading image"
+          onPress={() => {
+            setFailed(false);
+            setLoaded(false);
+            setRetry((current) => current + 1);
+          }}
+          style={styles.failed}
+        >
+          <Text style={styles.failedText}>Tap to retry</Text>
+        </Pressable>
+      ) : null}
       <Animated.Image
         {...props}
-        style={[style, { opacity }]}
+        key={`${sourceKey}-${retry}`}
+        style={[StyleSheet.absoluteFill, { opacity }]}
         onLoad={() => {
           setLoaded(true);
           Animated.timing(opacity, {
@@ -40,14 +92,29 @@ export function SmartImage({ style, ...props }: ImageProps) {
             useNativeDriver: Platform.OS !== 'web',
           }).start();
         }}
+        onError={() => {
+          setFailed(true);
+          setLoaded(false);
+        }}
       />
-    </>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   skeleton: {
-    position: 'absolute',
+    ...StyleSheet.absoluteFill,
     backgroundColor: colors.canvasDark,
+  },
+  failed: {
+    ...StyleSheet.absoluteFill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.canvasDark,
+  },
+  failedText: {
+    color: colors.muted,
+    fontSize: 11,
+    fontWeight: '800',
   },
 });

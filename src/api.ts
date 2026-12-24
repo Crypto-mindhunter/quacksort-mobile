@@ -57,6 +57,7 @@ export type ApiPhoto = {
   person_ids: number[];
   face_count: number;
   thumbnail_url: string;
+  source_url?: string;
   raw_quality: {
     total_score?: number;
   };

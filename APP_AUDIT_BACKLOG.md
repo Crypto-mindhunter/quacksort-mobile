@@ -126,7 +126,7 @@ Acceptance:
 
 ### 7. Large-library import robustness
 
-Status: pending
+Status: code complete; Pixel 1/100/1,000-photo validation pending
 
 - Show import count, storage estimate, and progress.
 - Add cancel and retry.
@@ -154,7 +154,7 @@ Acceptance:
 
 ### 9. Batch photo and person controls
 
-Status: photo batch code complete; person merge/split and Pixel validation pending
+Status: code complete; Pixel batch/merge/split validation pending
 
 - Multi-select photos.
 - Batch favorite, delete, and add-to-album.
@@ -169,7 +169,7 @@ Acceptance:
 
 ### 10. Storage management
 
-Status: pending
+Status: code complete; Pixel storage-value and cleanup validation pending
 
 - Display photo/model/cache storage usage.
 - Clear generated thumbnails/cache.
@@ -185,7 +185,7 @@ Acceptance:
 
 ### 11. Motion cleanup
 
-Status: pending
+Status: code complete; Pixel reduced-motion and image-retry validation pending
 
 - Stop `SmartImage` pulse animation after load.
 - Reset image loading when the source changes.
@@ -200,7 +200,7 @@ Acceptance:
 
 ### 12. Icon and action consistency
 
-Status: pending
+Status: code complete; Pixel accessibility check pending
 
 - Equal visual weight and touch targets in navigation.
 - Use one icon/action meaning per feature.
@@ -213,7 +213,7 @@ Acceptance:
 
 ### 13. Accessibility and readability
 
-Status: pending
+Status: code complete; Pixel readability/touch-target check pending
 
 - Minimum readable text size.
 - Accessibility announcements for progress and success/error.

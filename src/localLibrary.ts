@@ -1,4 +1,5 @@
 import { Directory, File, Paths } from 'expo-file-system';
+import * as ImageManipulator from 'expo-image-manipulator';
 import { Platform } from 'react-native';
 import type { ApiAlbum, ApiPhoto } from './api';
 import type { Person } from './data';
@@ -74,6 +75,7 @@ export async function storePickerPhoto(
   const id = `device-${Math.abs(stableHash).toString(36)}`;
   const safeName = fileName?.replace(/[^a-zA-Z0-9._-]/g, '_') || 'photo.jpg';
   let storedUri = uri;
+  let previewUri = uri;
 
   if (Platform.OS === 'web') {
     const response = await fetch(uri);
@@ -92,6 +94,14 @@ export async function storePickerPhoto(
     const source = new File(uri);
     await source.copy(target, { overwrite: true });
     storedUri = target.uri;
+    const preview = await ImageManipulator.manipulateAsync(
+      storedUri,
+      [{ resize: { width: 420 } }],
+      { compress: 0.72, format: ImageManipulator.SaveFormat.JPEG },
+    );
+    const previewTarget = new File(libraryDirectory, `${id}-preview.jpg`);
+    await new File(preview.uri).copy(previewTarget, { overwrite: true });
+    previewUri = previewTarget.uri;
   }
 
   return {
@@ -99,7 +109,8 @@ export async function storePickerPhoto(
     original_name: safeName,
     person_ids: [],
     face_count: 0,
-    thumbnail_url: storedUri,
+    thumbnail_url: previewUri,
+    source_url: storedUri,
     raw_quality: {},
     is_favorite: false,
     status: 'pending',
@@ -108,14 +119,68 @@ export async function storePickerPhoto(
 
 export async function removeStoredPhoto(photo: ApiPhoto): Promise<void> {
   if (Platform.OS === 'web' || !photo.id.startsWith('device-')) return;
-  const file = new File(photo.thumbnail_url);
+  const file = new File(photo.source_url || photo.thumbnail_url);
   if (file.exists) file.delete();
+  const preview = new File(photo.thumbnail_url);
+  if (preview.uri !== file.uri && preview.exists) preview.delete();
   const thumbnailDirectory = new Directory(Paths.document, 'quacksort-gallery', 'face-thumbnails');
   if (thumbnailDirectory.exists) {
     for (const entry of thumbnailDirectory.list()) {
       if (entry instanceof File && entry.name.startsWith(`${photo.id}-`)) entry.delete();
     }
   }
+}
+
+export type LocalStorageUsage = {
+  photosBytes: number;
+  faceThumbnailsBytes: number;
+  modelBytes: number;
+  temporaryBytes: number;
+};
+
+function directoryBytes(directory: Directory | null): number {
+  if (!directory?.exists) return 0;
+  let total = 0;
+  for (const entry of directory.list()) {
+    total += entry instanceof Directory ? directoryBytes(entry) : entry.size;
+  }
+  return total;
+}
+
+export function getLocalStorageUsage(): LocalStorageUsage {
+  if (Platform.OS === 'web') {
+    const size = globalThis.localStorage?.getItem(LIBRARY_KEY)?.length || 0;
+    return { photosBytes: size, faceThumbnailsBytes: 0, modelBytes: 0, temporaryBytes: 0 };
+  }
+  const faceThumbnailsBytes = directoryBytes(
+    new Directory(Paths.document, 'quacksort-gallery', 'face-thumbnails'),
+  );
+  return {
+    photosBytes: Math.max(0, directoryBytes(libraryDirectory) - faceThumbnailsBytes),
+    faceThumbnailsBytes,
+    modelBytes: directoryBytes(new Directory(Paths.document, 'quacksort-models')),
+    temporaryBytes:
+      directoryBytes(new Directory(Paths.cache, 'quacksort-model-extract')) +
+      (new File(Paths.cache, 'quacksort-buffalo_l.zip').exists
+        ? new File(Paths.cache, 'quacksort-buffalo_l.zip').size
+        : 0),
+  };
+}
+
+export function clearTemporaryFiles(): void {
+  if (Platform.OS === 'web') return;
+  const extraction = new Directory(Paths.cache, 'quacksort-model-extract');
+  const archive = new File(Paths.cache, 'quacksort-buffalo_l.zip');
+  if (extraction.exists) extraction.delete();
+  if (archive.exists) archive.delete();
+}
+
+export function clearAllLocalPhotos(): void {
+  if (Platform.OS === 'web') {
+    globalThis.localStorage?.removeItem(LIBRARY_KEY);
+    return;
+  }
+  if (libraryDirectory?.exists) libraryDirectory.delete();
 }
 
 export async function storeAvatarPhoto(uri: string, targetName: string): Promise<string> {

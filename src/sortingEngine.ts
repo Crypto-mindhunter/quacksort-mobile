@@ -527,7 +527,7 @@ export async function sortPhotosOnDevice(
   for (const photo of pending) {
     try {
       onProgress(Math.round((completed / pending.length) * 80), `Inspecting ${photo.original_name}`);
-      const decoded = await decodeImage(photo.thumbnail_url, 640);
+      const decoded = await decodeImage(photo.source_url || photo.thumbnail_url, 640);
       const detectorImage: RawImage = {
         rgba: new Uint8Array(640 * 640 * 4),
         width: 640,
@@ -551,7 +551,7 @@ export async function sortPhotosOnDevice(
           cluster: -1,
           score: face.score,
           thumbnailUri: await createFaceThumbnail(
-            photo.thumbnail_url,
+            photo.source_url || photo.thumbnail_url,
             face,
             decoded.originalWidth,
             decoded.originalHeight,

@@ -43,6 +43,7 @@ import {
 } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
+  AccessibilityInfo,
   Alert,
   Animated,
   Dimensions,
@@ -73,11 +74,15 @@ import { SmartImage } from './src/ui/SmartImage';
 import packageInfo from './package.json';
 import { checkForAppUpdate, downloadAndInstallAppUpdate } from './src/updates';
 import {
+  clearAllLocalPhotos,
+  clearTemporaryFiles,
+  getLocalStorageUsage,
   loadLocalLibrary,
   removeStoredPhoto,
   saveLocalLibrary,
   storeAvatarPhoto,
   storePickerPhoto,
+  type LocalStorageUsage,
 } from './src/localLibrary';
 import {
   downloadSortingResources,
@@ -128,6 +133,7 @@ type Sheet =
   | 'profile'
   | 'album'
   | 'addToAlbum'
+  | 'storage'
   | null;
 
 const { width: windowWidth } = Dimensions.get('window');
@@ -135,6 +141,23 @@ const wideLayout = windowWidth > 700;
 const nativeAnimations = Platform.OS !== 'web';
 const brandDuck = require('./assets/brand-duck.webp');
 const MIN_PERSON_PHOTOS = 2;
+
+function useReduceMotion(): boolean {
+  const [reduceMotion, setReduceMotion] = useState(false);
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    let active = true;
+    void AccessibilityInfo.isReduceMotionEnabled().then((enabled) => {
+      if (active) setReduceMotion(enabled);
+    });
+    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
+    return () => {
+      active = false;
+      subscription.remove();
+    };
+  }, []);
+  return reduceMotion;
+}
 
 function appTap() {
   if (Platform.OS !== 'web') {
@@ -270,8 +293,14 @@ function Reveal({
 }) {
   const opacity = useRef(new Animated.Value(0)).current;
   const translate = useRef(new Animated.Value(12)).current;
+  const reduceMotion = useReduceMotion();
 
   useEffect(() => {
+    if (reduceMotion) {
+      opacity.setValue(1);
+      translate.setValue(0);
+      return;
+    }
     Animated.parallel([
       Animated.timing(opacity, {
         toValue: 1,
@@ -287,7 +316,7 @@ function Reveal({
         useNativeDriver: nativeAnimations,
       }),
     ]).start();
-  }, [index, opacity, translate]);
+  }, [index, opacity, reduceMotion, translate]);
 
   return (
     <Animated.View style={[style, { opacity, transform: [{ translateY: translate }] }]}>
@@ -387,6 +416,8 @@ function HomeScreen({
   onBatchFavorite,
   onBatchDelete,
   onBatchAlbum,
+  importProgress,
+  onCancelImport,
 }: {
   backendEvent: ApiEvent | null;
   backendPhotos: ApiPhoto[] | null;
@@ -400,11 +431,14 @@ function HomeScreen({
   onBatchFavorite: () => void;
   onBatchDelete: () => void;
   onBatchAlbum: () => void;
+  importProgress: { completed: number; total: number } | null;
+  onCancelImport: () => void;
 }) {
   const libraryPhotos = backendPhotos || [];
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<'all' | 'favorites' | 'pending'>('all');
   const duckFloat = useRef(new Animated.Value(0)).current;
+  const reduceMotion = useReduceMotion();
   const sortedCount = libraryPhotos.filter((photo) => photo.status === 'done').length;
   const pendingCount = libraryPhotos.length - sortedCount;
   const filteredPhotos = useMemo(() => {
@@ -421,6 +455,10 @@ function HomeScreen({
   }, [favoritePhotoIds, filter, libraryPhotos, query]);
 
   useEffect(() => {
+    if (reduceMotion) {
+      duckFloat.setValue(0);
+      return;
+    }
     const animation = Animated.loop(
       Animated.sequence([
         Animated.timing(duckFloat, {
@@ -437,7 +475,7 @@ function HomeScreen({
     );
     animation.start();
     return () => animation.stop();
-  }, [duckFloat]);
+  }, [duckFloat, reduceMotion]);
 
   const header = (
     <>
@@ -501,17 +539,41 @@ function HomeScreen({
       {selectedPhotoIds.length ? (
         <View style={styles.batchToolbar}>
           <Text style={styles.batchCount}>{selectedPhotoIds.length} selected</Text>
-          <Pressable accessibilityRole="button" onPress={onBatchFavorite}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Favorite selected photos" onPress={onBatchFavorite}>
             <HeartHandshake size={19} color={colors.tealDark} />
           </Pressable>
-          <Pressable accessibilityRole="button" onPress={onBatchAlbum}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Add selected photos to album" onPress={onBatchAlbum}>
             <FolderHeart size={19} color={colors.tealDark} />
           </Pressable>
-          <Pressable accessibilityRole="button" onPress={onBatchDelete}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Delete selected photos" onPress={onBatchDelete}>
             <X size={19} color="#9C3C32" />
           </Pressable>
           <Pressable accessibilityRole="button" onPress={onClearSelection}>
             <Text style={styles.batchDone}>Done</Text>
+          </Pressable>
+        </View>
+      ) : null}
+      {importProgress ? (
+        <View style={styles.importProgress}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.batchCount}>
+              Importing {importProgress.completed}/{importProgress.total}
+            </Text>
+            <View style={styles.progressTrack}>
+              <View
+                style={[
+                  styles.progressFill,
+                  {
+                    width: `${Math.round(
+                      importProgress.completed / Math.max(1, importProgress.total) * 100,
+                    )}%`,
+                  },
+                ]}
+              />
+            </View>
+          </View>
+          <Pressable accessibilityRole="button" onPress={onCancelImport}>
+            <Text style={styles.batchDone}>Cancel</Text>
           </Pressable>
         </View>
       ) : null}
@@ -1290,6 +1352,12 @@ function MoreScreen({
       action: () => void checkForUpdates(),
     },
     {
+      title: 'Device storage',
+      subtitle: 'See and manage local space',
+      icon: Archive,
+      action: () => openSheet('storage'),
+    },
+    {
       title: 'Connections',
       subtitle: 'See who appears together',
       icon: HeartHandshake,
@@ -1376,21 +1444,27 @@ function BottomNavItem({
   onPress: () => void;
 }) {
   const scale = useRef(new Animated.Value(active ? 1.04 : 1)).current;
+  const reduceMotion = useReduceMotion();
 
   useEffect(() => {
+    if (reduceMotion) {
+      scale.setValue(1);
+      return;
+    }
     Animated.spring(scale, {
       toValue: active ? 1.04 : 1,
       damping: 16,
       stiffness: 220,
       useNativeDriver: nativeAnimations,
     }).start();
-  }, [active, scale]);
+  }, [active, reduceMotion, scale]);
 
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ selected: active }}
       onPressIn={() => {
+        if (reduceMotion) return;
         Animated.spring(scale, {
           toValue: 0.92,
           damping: 15,
@@ -1399,6 +1473,7 @@ function BottomNavItem({
         }).start();
       }}
       onPressOut={() => {
+        if (reduceMotion) return;
         Animated.spring(scale, {
           toValue: active ? 1.04 : 1,
           damping: 16,
@@ -1576,6 +1651,8 @@ function AppSheet({
   onRenamePerson,
   onDeletePerson,
   onUpdatePersonAvatar,
+  onMergePerson,
+  onSplitPerson,
   availablePeople,
   profile,
   onSaveProfile,
@@ -1586,6 +1663,9 @@ function AppSheet({
   onRenameAlbum,
   onDeleteAlbum,
   onUpdateAlbumPhotos,
+  storageUsage,
+  onClearTemporary,
+  onClearAll,
 }: {
   sheet: Sheet;
   person: Person | null;
@@ -1606,6 +1686,8 @@ function AppSheet({
   onRenamePerson: (person: Person, name: string) => void;
   onDeletePerson: (person: Person) => void;
   onUpdatePersonAvatar: (person: Person) => Promise<void>;
+  onMergePerson: (person: Person, target: Person) => void;
+  onSplitPerson: (person: Person, photoIds: string[]) => void;
   availablePeople: Person[];
   profile: { name: string; avatarUri?: string };
   onSaveProfile: (name: string, avatarUri?: string) => void;
@@ -1616,6 +1698,9 @@ function AppSheet({
   onRenameAlbum: (album: ApiAlbum, name: string) => void;
   onDeleteAlbum: (album: ApiAlbum) => void;
   onUpdateAlbumPhotos: (album: ApiAlbum, photoIds: string[]) => void;
+  storageUsage: LocalStorageUsage;
+  onClearTemporary: () => void;
+  onClearAll: () => void;
 }) {
   const [eventName, setEventName] = useState('');
   const [eventDate, setEventDate] = useState('');
@@ -1625,6 +1710,8 @@ function AppSheet({
   const [submitting, setSubmitting] = useState(false);
   const [selectedGalleryPhoto, setSelectedGalleryPhoto] = useState<ApiPhoto | null>(null);
   const [personName, setPersonName] = useState('');
+  const [splitSelection, setSplitSelection] = useState<string[]>([]);
+  const [personCorrection, setPersonCorrection] = useState<'merge' | 'split' | null>(null);
   const [profileName, setProfileName] = useState(profile.name);
   const [albumNameEdit, setAlbumNameEdit] = useState('');
   const [albumPhotoIds, setAlbumPhotoIds] = useState<string[]>([]);
@@ -1639,6 +1726,8 @@ function AppSheet({
 
   useEffect(() => {
     setPersonName(person?.name || '');
+    setSplitSelection([]);
+    setPersonCorrection(null);
   }, [person?.id]);
 
   useEffect(() => {
@@ -1659,8 +1748,8 @@ function AppSheet({
   let subtitle: string | undefined;
 
   if (sheet === 'events') {
-    title = 'Your events';
-    subtitle = 'Switch collections or start a new one.';
+    title = 'Current local gallery';
+    subtitle = 'This build keeps one private gallery on this device.';
     content = (
       <View>
         <View style={styles.selectedEvent}>
@@ -1674,12 +1763,8 @@ function AppSheet({
             </View>
           </View>
         </View>
-        <Button icon={Plus} onPress={() => onOpen('createEvent')}>
-          Create new event
-        </Button>
-        <View style={{ height: 10 }} />
-        <Button variant="secondary" icon={QrCode} onPress={() => onOpen('join')}>
-          Join with invite code
+        <Button icon={Images} onPress={onClose}>
+          Continue with this gallery
         </Button>
       </View>
     );
@@ -1827,7 +1912,17 @@ function AppSheet({
                 key={photo.id}
                 accessibilityRole="button"
                 accessibilityLabel={`Open ${photo.original_name}`}
-                onPress={onOpenPersonGallery}
+                onPress={() => {
+                  if (personCorrection === 'split') {
+                    setSplitSelection((current) =>
+                      current.includes(photo.id)
+                        ? current.filter((id) => id !== photo.id)
+                        : [...current, photo.id],
+                    );
+                  } else {
+                    onOpenPersonGallery();
+                  }
+                }}
                 style={({ pressed }) => [styles.personPhotoTile, pressed && styles.pressed]}
               >
                 <SmartImage
@@ -1835,6 +1930,11 @@ function AppSheet({
                   style={styles.personPhotoImage}
                   resizeMode="cover"
                 />
+                {personCorrection === 'split' && splitSelection.includes(photo.id) ? (
+                  <View style={styles.photoSelection}>
+                    <Check size={14} color={colors.white} />
+                  </View>
+                ) : null}
               </Pressable>
             ))}
           </View>
@@ -1876,6 +1976,52 @@ function AppSheet({
           }}
         >
           {person.avatarUrl ? 'Change person photo' : 'Choose person photo'}
+        </Button>
+        <View style={{ height: 10 }} />
+        {personCorrection === 'merge' ? (
+          <View style={styles.correctionPanel}>
+            <Text style={styles.optionTitle}>Merge into another person</Text>
+            {availablePeople
+              .filter((candidate) => candidate.id !== person.id)
+              .map((candidate) => (
+                <Pressable
+                  key={candidate.id}
+                  accessibilityRole="button"
+                  onPress={() => onMergePerson(person, candidate)}
+                  style={styles.optionRow}
+                >
+                  <Avatar person={candidate} size={36} />
+                  <Text style={[styles.optionTitle, { flex: 1 }]}>{candidate.name}</Text>
+                  <ChevronRight size={18} color={colors.muted} />
+                </Pressable>
+              ))}
+          </View>
+        ) : null}
+        <Button
+          variant="secondary"
+          icon={Users}
+          onPress={() => setPersonCorrection((current) => (current === 'merge' ? null : 'merge'))}
+        >
+          {personCorrection === 'merge' ? 'Cancel merge' : 'Merge this person'}
+        </Button>
+        <View style={{ height: 10 }} />
+        <Button
+          variant="secondary"
+          icon={ImagePlus}
+          onPress={() => {
+            if (personCorrection === 'split' && splitSelection.length) {
+              onSplitPerson(person, splitSelection);
+              return;
+            }
+            setPersonCorrection((current) => (current === 'split' ? null : 'split'));
+            setSplitSelection([]);
+          }}
+        >
+          {personCorrection === 'split'
+            ? splitSelection.length
+              ? `Move ${splitSelection.length} selected photos`
+              : 'Tap matched photos to select'
+            : 'Split this person'}
         </Button>
         <View style={{ height: 10 }} />
         <Button icon={ShieldCheck} onPress={() => onOpen('share')}>
@@ -1986,7 +2132,7 @@ function AppSheet({
             <SmartImage
               source={
                 selectedGalleryPhoto.local_thumbnail ??
-                { uri: absoluteApiUrl(selectedGalleryPhoto.thumbnail_url) }
+                { uri: absoluteApiUrl(selectedGalleryPhoto.source_url || selectedGalleryPhoto.thumbnail_url) }
               }
               style={styles.galleryHeroImage}
               resizeMode="contain"
@@ -2182,6 +2328,55 @@ function AppSheet({
     );
   }
 
+  if (sheet === 'storage') {
+    const total =
+      storageUsage.photosBytes +
+      storageUsage.faceThumbnailsBytes +
+      storageUsage.modelBytes +
+      storageUsage.temporaryBytes;
+    const formatBytes = (bytes: number) =>
+      bytes > 1024 * 1024
+        ? `${(bytes / 1024 / 1024).toFixed(1)} MB`
+        : `${Math.round(bytes / 1024)} KB`;
+    title = 'Device storage';
+    subtitle = `${formatBytes(total)} used by QuackSort`;
+    content = (
+      <View>
+        {[
+          ['Private photo copies', storageUsage.photosBytes],
+          ['Generated face thumbnails', storageUsage.faceThumbnailsBytes],
+          ['Sorting models', storageUsage.modelBytes],
+          ['Temporary downloads', storageUsage.temporaryBytes],
+        ].map(([label, bytes]) => (
+          <View key={String(label)} style={styles.storageRow}>
+            <Text style={styles.optionTitle}>{label}</Text>
+            <Text style={styles.storageValue}>{formatBytes(Number(bytes))}</Text>
+          </View>
+        ))}
+        <Button variant="secondary" icon={X} onPress={onClearTemporary}>
+          Clear temporary downloads
+        </Button>
+        <View style={{ height: 10 }} />
+        <Button
+          variant="quiet"
+          icon={X}
+          onPress={() =>
+            Alert.alert(
+              'Clear imported photos?',
+              'This removes QuackSort private copies, albums, people, and generated thumbnails. Original photos in your phone gallery and downloaded models are kept.',
+              [
+                { text: 'Cancel', style: 'cancel' },
+                { text: 'Clear local gallery', style: 'destructive', onPress: onClearAll },
+              ],
+            )
+          }
+        >
+          Clear all QuackSort photos
+        </Button>
+      </View>
+    );
+  }
+
   if (sheet === 'album' && selectedAlbum) {
     title = 'Edit album';
     subtitle = `${albumPhotoIds.length} photos selected`;
@@ -2370,6 +2565,16 @@ function QuackSortApp() {
   const [devicePhotos, setDevicePhotos] = useState<ApiPhoto[]>([]);
   const devicePhotosRef = useRef<ApiPhoto[]>([]);
   const [libraryReady, setLibraryReady] = useState(false);
+  const importCancelRef = useRef(false);
+  const [importProgress, setImportProgress] = useState<{ completed: number; total: number } | null>(
+    null,
+  );
+  const [storageUsage, setStorageUsage] = useState<LocalStorageUsage>({
+    photosBytes: 0,
+    faceThumbnailsBytes: 0,
+    modelBytes: 0,
+    temporaryBytes: 0,
+  });
   const [galleryTitle, setGalleryTitle] = useState('Best of this event');
   const [galleryPhotos, setGalleryPhotos] = useState<ApiPhoto[]>([]);
   const [syncRevision, setSyncRevision] = useState('');
@@ -2400,6 +2605,7 @@ function QuackSortApp() {
     if (Platform.OS === 'android') {
       void SystemUI.setBackgroundColorAsync(colors.canvas);
     }
+    setStorageUsage(getLocalStorageUsage());
   }, []);
 
   useEffect(() => {
@@ -2456,6 +2662,10 @@ function QuackSortApp() {
     localSortState,
     profile,
   ]);
+  useEffect(() => {
+    if (!libraryReady) return;
+    setStorageUsage(getLocalStorageUsage());
+  }, [devicePhotos.length, libraryReady, localPeople.length]);
 
   const changeScreen = (next: Screen) => {
     if (next === screen) return;
@@ -2496,19 +2706,28 @@ function QuackSortApp() {
   ) => {
     const selected: ApiPhoto[] = [];
     const existingIds = new Set(devicePhotosRef.current.map((photo) => photo.id));
-    for (const [index, asset] of assets.entries()) {
-      const next = await storePickerPhoto(
-        asset.uri,
-        asset.fileName,
-        index,
-        asset.sourceId,
-      );
-      if (!existingIds.has(next.id)) {
-        selected.push(next);
-        existingIds.add(next.id);
+    importCancelRef.current = false;
+    setImportProgress({ completed: 0, total: assets.length });
+    try {
+      for (const [index, asset] of assets.entries()) {
+        if (importCancelRef.current) break;
+        const next = await storePickerPhoto(
+          asset.uri,
+          asset.fileName,
+          index,
+          asset.sourceId,
+        );
+        if (!existingIds.has(next.id)) {
+          selected.push(next);
+          existingIds.add(next.id);
+        }
+        setImportProgress({ completed: index + 1, total: assets.length });
       }
+    } finally {
+      setDevicePhotos((current) => [...selected, ...current]);
+      setStorageUsage(getLocalStorageUsage());
+      setImportProgress(null);
     }
-    setDevicePhotos((current) => [...selected, ...current]);
     return selected.length;
   }, []);
 
@@ -2593,6 +2812,25 @@ function QuackSortApp() {
       ],
     );
   }, [importEntirePhotoLibrary, pickSelectedDevicePhotos]);
+
+  const clearTemporaryStorage = useCallback(() => {
+    clearTemporaryFiles();
+    setStorageUsage(getLocalStorageUsage());
+    showSuccess('Temporary downloads cleared');
+  }, [showSuccess]);
+
+  const clearAllImportedPhotos = useCallback(() => {
+    clearAllLocalPhotos();
+    setDevicePhotos([]);
+    setLocalAlbums([]);
+    setLocalPeople([]);
+    setFavoritePhotoIds([]);
+    setLocalSortState(emptyLocalSortState());
+    setProfile({ name: 'My gallery' });
+    setSelectedPhotoIds([]);
+    setStorageUsage(getLocalStorageUsage());
+    showSuccess('Private QuackSort copies cleared');
+  }, [showSuccess]);
 
   const deleteDevicePhoto = useCallback(
     async (photo: ApiPhoto) => {
@@ -2704,6 +2942,121 @@ function QuackSortApp() {
     setSheet(null);
     showSuccess(`${person.name} removed; photos were kept`);
   }, [showSuccess]);
+
+  const mergePerson = useCallback(
+    (person: Person, target: Person) => {
+      const sourceId = Number(person.id.replace('local-', ''));
+      const targetId = Number(target.id.replace('local-', ''));
+      setDevicePhotos((current) =>
+        current.map((photo) => ({
+          ...photo,
+          person_ids: [
+            ...new Set(
+              photo.person_ids.map((id) => (id === sourceId ? targetId : id)),
+            ),
+          ],
+        })),
+      );
+      setLocalSortState((current) => {
+        const facesByPhoto = Object.fromEntries(
+          Object.entries(current.facesByPhoto).map(([photoId, faces]) => [
+            photoId,
+            faces.map((face) => ({
+              ...face,
+              cluster: face.cluster === sourceId ? targetId : face.cluster,
+            })),
+          ]),
+        );
+        return {
+          ...current,
+          facesByPhoto,
+          centroids: recalculateLocalCentroids(facesByPhoto),
+        };
+      });
+      setLocalPeople((current) =>
+        current
+          .filter((item) => item.id !== person.id)
+          .map((item) =>
+            item.id === target.id
+              ? {
+                  ...item,
+                  photos: devicePhotos.filter((photo) =>
+                    photo.person_ids.some((id) => id === sourceId || id === targetId),
+                  ).length,
+                }
+              : item,
+          ),
+      );
+      showSuccess(`${person.name} merged into ${target.name}`);
+    },
+    [devicePhotos, showSuccess],
+  );
+
+  const splitPerson = useCallback(
+    (person: Person, photoIds: string[]) => {
+      if (!photoIds.length) return;
+      const sourceId = Number(person.id.replace('local-', ''));
+      const newId = Math.max(
+        localSortState.nextClusterId,
+        ...Object.values(localSortState.facesByPhoto)
+          .flat()
+          .map((face) => face.cluster + 1),
+        0,
+      );
+      setDevicePhotos((current) =>
+        current.map((photo) =>
+          photoIds.includes(photo.id)
+            ? {
+                ...photo,
+                person_ids: [
+                  ...photo.person_ids.filter((id) => id !== sourceId),
+                  newId,
+                ],
+              }
+            : photo,
+        ),
+      );
+      setLocalSortState((current) => {
+        const selected = new Set(photoIds);
+        const facesByPhoto = Object.fromEntries(
+          Object.entries(current.facesByPhoto).map(([photoId, faces]) => [
+            photoId,
+            faces.map((face) =>
+              selected.has(photoId) && face.cluster === sourceId
+                ? { ...face, cluster: newId }
+                : face,
+            ),
+          ]),
+        );
+        return {
+          ...current,
+          facesByPhoto,
+          centroids: recalculateLocalCentroids(facesByPhoto),
+          nextClusterId: Math.max(current.nextClusterId, newId + 1),
+        };
+      });
+      setLocalPeople((current) => [
+        ...current.map((item) =>
+          item.id === person.id
+            ? {
+                ...item,
+                photos: Math.max(0, item.photos - photoIds.length),
+              }
+            : item,
+        ),
+        {
+          id: `local-${newId}`,
+          name: `Quack ${newId + 1}`,
+          initials: `Q${newId + 1}`,
+          photos: photoIds.length,
+          confidence: person.confidence,
+          color: personColors[newId % personColors.length],
+        },
+      ]);
+      showSuccess(`${photoIds.length} photos moved into a new person`);
+    },
+    [localSortState, showSuccess],
+  );
 
   const updatePersonAvatar = useCallback(
     async (person: Person) => {
@@ -3139,6 +3492,10 @@ function QuackSortApp() {
               onBatchAlbum={() => {
                 if (selectedPhotoIds.length) setSheet('addToAlbum');
               }}
+              importProgress={importProgress}
+              onCancelImport={() => {
+                importCancelRef.current = true;
+              }}
             />
           ) : null}
           {screen === 'sort' ? (
@@ -3221,6 +3578,8 @@ function QuackSortApp() {
         onRenamePerson={renamePerson}
         onDeletePerson={deletePerson}
         onUpdatePersonAvatar={updatePersonAvatar}
+        onMergePerson={mergePerson}
+        onSplitPerson={splitPerson}
         availablePeople={visiblePeople}
         profile={profile}
         onSaveProfile={saveProfile}
@@ -3231,6 +3590,9 @@ function QuackSortApp() {
         onRenameAlbum={renameAlbum}
         onDeleteAlbum={deleteAlbum}
         onUpdateAlbumPhotos={updateAlbumPhotos}
+        storageUsage={storageUsage}
+        onClearTemporary={clearTemporaryStorage}
+        onClearAll={clearAllImportedPhotos}
       />
       {toast ? (
         <View style={[styles.toast, { top: insets.top + 12 }]}>
@@ -3825,6 +4187,17 @@ const styles = StyleSheet.create({
     color: colors.teal,
     fontSize: 12,
     fontWeight: '900',
+  },
+  importProgress: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    padding: 14,
+    borderRadius: 16,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.line,
+    marginBottom: 12,
   },
   libraryFilter: {
     paddingHorizontal: 13,
@@ -5167,6 +5540,22 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.line,
     marginBottom: 10,
+  },
+  correctionPanel: {
+    marginBottom: 10,
+  },
+  storageRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 13,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.line,
+  },
+  storageValue: {
+    color: colors.muted,
+    fontSize: 12,
+    fontWeight: '800',
   },
   optionIcon: {
     width: 38,
