@@ -51,7 +51,23 @@ Acceptance:
 
 ### 3. Benchmark real Android sorting
 
-Status: pending; requires real Pixel measurements
+Status: desktop benchmark verified; Pixel timing/memory still pending
+
+Latest desktop reference run:
+
+- 28/28 photos processed
+- 0 failed
+- 125 detected faces
+- 61 clustered, 64 noise
+- 8 clusters, 48.8% coverage
+- Repeatability passed
+- Backend tests: 5 passed
+
+Regression note:
+
+- This is below the previous 99 clustered / 11 cluster / 79.2% baseline.
+- A second fresh run reproduced the same 61/64/8/48.8% result.
+- Coverage tuning must be completed before treating mobile sorting as accuracy-validated.
 
 - Test 1, 10, and 28 photos on Pixel 10.
 - Record startup, download, extraction, inference, clustering, and peak-memory behavior.
