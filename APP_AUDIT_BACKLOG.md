@@ -1,0 +1,239 @@
+# QuackSort App Audit Backlog
+
+## Release policy
+
+- Ship one focused improvement group per APK release.
+- Every item must include a measurable acceptance check.
+- Keep local/offline behavior as the default.
+- Do not present prototype behavior as completed functionality.
+
+## Audit baseline
+
+- Current baseline: `v1.0.11`
+- TypeScript and Expo Android prebuild pass.
+- Demo photos, people, and albums are removed from initial app state.
+- Native ONNX Runtime starts lazily and is linked for Android.
+- Real-device face sorting and the new local person controls still require Pixel validation.
+
+## P0 — sorting and installation correctness
+
+### 1. Verify downloaded model integrity
+
+Status: pending
+
+- Verify the `buffalo_l.zip` SHA-256 against:
+  `80ffe37d8a5940d59a7384c201a2a38d4741f2f3c51eef46ebb28218a7b0ca2f`
+- Delete incomplete or corrupt downloads.
+- Do not extract until verification succeeds.
+
+Acceptance:
+
+- Corrupted archive is rejected.
+- Retry starts cleanly.
+- Valid archive becomes ready without manual file selection.
+
+### 2. Persist stable face embeddings and clusters
+
+Status: pending
+
+- Persist face embeddings per photo.
+- Store the stable model identity with each embedding.
+- Reuse existing centroids and person IDs during incremental sorting.
+- Preserve user-renamed people across reruns.
+
+Acceptance:
+
+- Sort unchanged photos twice and keep person IDs stable.
+- Add new photos and rerun without renaming or regrouping existing people.
+- Delete/reinstall models without corrupting gallery metadata.
+
+### 3. Benchmark real Android sorting
+
+Status: pending
+
+- Test 1, 10, and 28 photos on Pixel 10.
+- Record startup, download, extraction, inference, clustering, and peak-memory behavior.
+- Compare face/cluster counts with the backend benchmark.
+
+Acceptance:
+
+- No crash or thermal/system freeze.
+- Progress is continuous and cancel/retry behavior is clear.
+- Results are reported with measured device facts.
+
+### 4. Verify APK integrity before installation
+
+Status: pending
+
+- Verify the GitHub Release APK digest after download.
+- Abort before Android installer launch if the digest mismatches.
+
+Acceptance:
+
+- Tampered or incomplete APK never reaches the installer.
+- Valid APK opens the Android update prompt.
+
+## P1 — local product completeness
+
+### 5. Editable profile
+
+Status: pending
+
+- User-editable display name.
+- Profile photo selection and removal.
+- Persist profile in local library storage.
+- Reuse the avatar in Home, More, sharing, and event views.
+
+Acceptance:
+
+- Name/avatar persist across app restarts.
+- Clear/remove action restores initials.
+
+### 6. Implement or hide prototype-only actions
+
+Status: pending
+
+Current prototype actions:
+
+- Enrollment camera/gallery and save
+- Private-link sharing
+- ZIP export
+- Desktop event sync/join
+- Event creation/switching
+
+Acceptance:
+
+- Every visible action performs its advertised behavior, or is hidden/clearly labeled unavailable.
+- No button returns a success-shaped toast for work it did not perform.
+
+### 7. Large-library import robustness
+
+Status: pending
+
+- Show import count, storage estimate, and progress.
+- Add cancel and retry.
+- Generate display thumbnails separately from originals.
+- Copy/process in bounded batches.
+
+Acceptance:
+
+- Import and restart works for 1, 100, and 1,000 photos.
+- Cancel leaves no broken manifest entries.
+
+### 8. Album correctness
+
+Status: pending
+
+- Choose album membership.
+- Rename and delete albums.
+- Keep cover/photo lists synchronized after photo deletion.
+- Rebuild broken covers automatically.
+
+Acceptance:
+
+- Delete photo removes it from every album and updates the cover/count.
+- Album contents persist and reopen correctly.
+
+### 9. Batch photo and person controls
+
+Status: pending
+
+- Multi-select photos.
+- Batch favorite, delete, and add-to-album.
+- Manual person merge/split/delete.
+- Confirm destructive operations.
+
+Acceptance:
+
+- Batch action count matches selected count.
+- Undo or confirmation exists for destructive actions.
+- Person deletion never deletes original photos.
+
+### 10. Storage management
+
+Status: pending
+
+- Display photo/model/cache storage usage.
+- Clear generated thumbnails/cache.
+- Offer remove-all imported photos with confirmation.
+- Never silently remove originals or model files.
+
+Acceptance:
+
+- Storage values match on-device files.
+- Clearing cache does not remove photos or person assignments.
+
+## P2 — UX, animation, accessibility
+
+### 11. Motion cleanup
+
+Status: pending
+
+- Stop `SmartImage` pulse animation after load.
+- Reset image loading when the source changes.
+- Add image failure/retry state.
+- Honor reduced-motion settings.
+- Avoid continuous/repeated animation for offscreen grid items.
+
+Acceptance:
+
+- No unnecessary animation loops after media loads.
+- Core UI remains understandable with reduced motion.
+
+### 12. Icon and action consistency
+
+Status: pending
+
+- Equal visual weight and touch targets in navigation.
+- Use one icon/action meaning per feature.
+- Improve labels for ambiguous photo, person, update, and sort actions.
+
+Acceptance:
+
+- No oversized nav tab.
+- Every icon has an accessible label and a matching text action when needed.
+
+### 13. Accessibility and readability
+
+Status: pending
+
+- Minimum readable text size.
+- Accessibility announcements for progress and success/error.
+- Better disabled-state explanations.
+- Confirm all controls through a Pixel-like 412×915 viewport.
+
+Acceptance:
+
+- All primary controls remain visible and reachable.
+- No text or control overlaps notch, navbar, or gesture bar.
+
+## Optional later work
+
+### 14. CLIP semantic search
+
+Status: deferred
+
+- Download separately only after face sorting is stable.
+- Requires its own model license check, storage prompt, verification, and benchmark.
+- Do not couple it to the required face-sorting download.
+
+### 15. Commercial licensing
+
+Status: required before commercial release
+
+- Replace or separately license InsightFace/AuraFace weights.
+- Keep research-only model restrictions visible in the demo.
+
+## Validation matrix
+
+- Android startup/update: pass/fail on Pixel 10
+- Full and limited photo permissions
+- Import 1 / 100 / 1,000 photos
+- Restart persistence
+- Rename/delete person and restart
+- Add photos, rerun sort, verify stable IDs
+- Kill app during model download/extraction
+- Low-storage behavior
+- Corrupt model/APK behavior
+- Compare 28-photo mobile and backend benchmark
+- Reduced-motion and screen-reader smoke tests
