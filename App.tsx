@@ -2,6 +2,7 @@ import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
+import * as SystemUI from 'expo-system-ui';
 import {
   Archive,
   ArrowLeft,
@@ -55,6 +56,11 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
+import {
+  SafeAreaProvider,
+  SafeAreaView,
+  useSafeAreaInsets,
+} from 'react-native-safe-area-context';
 import { albums, people, recentActivity, type Person } from './src/data';
 import { PhotoMosaic } from './src/PhotoMosaic';
 import { colors } from './src/theme';
@@ -350,6 +356,12 @@ function HomeScreen({
     <ScrollView
       contentContainerStyle={styles.scrollContent}
       showsVerticalScrollIndicator={false}
+      removeClippedSubviews={Platform.OS === 'android'}
+      scrollEventThrottle={16}
+      overScrollMode="never"
+      bounces={false}
+      keyboardDismissMode="on-drag"
+      contentInsetAdjustmentBehavior="never"
     >
       {backendEvent ? (
         <View style={styles.homeSortSummary}>
@@ -379,7 +391,7 @@ function HomeScreen({
       <View style={styles.heroCard}>
         {heroPhoto ? (
           <SmartImage
-            source={{ uri: absoluteApiUrl(heroPhoto.thumbnail_url) }}
+            source={heroPhoto.local_thumbnail ?? { uri: absoluteApiUrl(heroPhoto.thumbnail_url) }}
             style={styles.homeHeroImage}
             resizeMode="cover"
           />
@@ -1094,6 +1106,7 @@ function BottomNav({
   current: Screen;
   onChange: (screen: Screen) => void;
 }) {
+  const insets = useSafeAreaInsets();
   const items: { screen: Screen; label: string; icon: LucideIcon }[] = [
     { screen: 'home', label: 'Home', icon: Home },
     { screen: 'sort', label: 'Sort', icon: WandSparkles },
@@ -1103,7 +1116,7 @@ function BottomNav({
   ];
 
   return (
-    <View style={styles.bottomNavWrap}>
+    <View style={[styles.bottomNavWrap, { bottom: Math.max(8, insets.bottom + 6) }]}>
       <View style={styles.bottomNav}>
         {items.map(({ screen, label, icon: Icon }) => {
           const active = screen === current;
@@ -1159,6 +1172,7 @@ function SheetShell({
   onClose: () => void;
   children: ReactNode;
 }) {
+  const insets = useSafeAreaInsets();
   const translateY = useRef(new Animated.Value(56)).current;
   const opacity = useRef(new Animated.Value(0)).current;
 
@@ -1189,7 +1203,7 @@ function SheetShell({
       <Animated.View style={[styles.sheetAnimated, { opacity, transform: [{ translateY }] }]}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={styles.sheet}
+        style={[styles.sheet, { paddingBottom: Math.max(18, insets.bottom + 12) }]}
       >
         <View style={styles.sheetHandle} />
         <View style={styles.sheetHeader}>
@@ -1781,7 +1795,8 @@ function AppSheet({
   );
 }
 
-export default function App() {
+function QuackSortApp() {
+  const insets = useSafeAreaInsets();
   const [screen, setScreen] = useState<Screen>('home');
   const [sheet, setSheet] = useState<Sheet>(null);
   const [selectedPerson, setSelectedPerson] = useState<Person | null>(null);
@@ -1808,6 +1823,12 @@ export default function App() {
   );
   const fade = useRef(new Animated.Value(1)).current;
   const translate = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (Platform.OS === 'android') {
+      void SystemUI.setBackgroundColorAsync(colors.canvas);
+    }
+  }, []);
 
   const changeScreen = (next: Screen) => {
     if (next === screen) return;
@@ -2043,7 +2064,7 @@ export default function App() {
 
   return (
     <View style={styles.app}>
-      <View style={styles.appFrame}>
+      <SafeAreaView style={styles.appFrame} edges={['top', 'left', 'right']}>
         <StatusBar style="dark" />
         <AppHeader
           screen={screen}
@@ -2118,7 +2139,7 @@ export default function App() {
           ) : null}
         </Animated.View>
         <BottomNav current={screen} onChange={changeScreen} />
-      </View>
+      </SafeAreaView>
       <AppSheet
         sheet={sheet}
         person={selectedPerson}
@@ -2137,12 +2158,20 @@ export default function App() {
         onToggleFavorite={toggleFavorite}
       />
       {toast ? (
-        <View style={styles.toast}>
+        <View style={[styles.toast, { top: insets.top + 12 }]}>
           <Check size={17} color={colors.white} />
           <Text style={styles.toastText}>{toast}</Text>
         </View>
       ) : null}
     </View>
+  );
+}
+
+export default function App() {
+  return (
+    <SafeAreaProvider>
+      <QuackSortApp />
+    </SafeAreaProvider>
   );
 }
 
@@ -2164,7 +2193,7 @@ const styles = StyleSheet.create({
   },
   header: {
     minHeight: 76,
-    paddingTop: Platform.OS === 'ios' ? 28 : 10,
+    paddingTop: 10,
     paddingHorizontal: 20,
     paddingBottom: 12,
     flexDirection: 'row',
@@ -2266,12 +2295,12 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: 18,
     paddingTop: 4,
-    paddingBottom: 118,
+    paddingBottom: 142,
   },
   screenContent: {
     paddingHorizontal: 18,
     paddingTop: 8,
-    paddingBottom: 118,
+    paddingBottom: 142,
   },
   eventSelector: {
     flexDirection: 'row',
@@ -3437,7 +3466,6 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 12,
     right: 12,
-    bottom: Platform.OS === 'ios' ? 18 : 10,
   },
   bottomNav: {
     height: 76,
@@ -3534,7 +3562,6 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: 30,
     borderTopRightRadius: 30,
     paddingHorizontal: 20,
-    paddingBottom: Platform.OS === 'ios' ? 34 : 24,
   },
   sheetScrollContent: {
     paddingBottom: 4,
@@ -3966,7 +3993,6 @@ const styles = StyleSheet.create({
   },
   toast: {
     position: 'absolute',
-    top: Platform.OS === 'ios' ? 58 : 30,
     alignSelf: 'center',
     maxWidth: 340,
     flexDirection: 'row',

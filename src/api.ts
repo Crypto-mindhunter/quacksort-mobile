@@ -98,7 +98,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export function absoluteApiUrl(path: string): string {
-  return /^https?:\/\//.test(path) ? path : `${API_BASE_URL}${path}`;
+  return /^(?:https?|demo):/.test(path) ? path : `${API_BASE_URL}${path}`;
 }
 
 export async function healthCheck(): Promise<boolean> {
