@@ -236,31 +236,36 @@ async function createFaceThumbnail(
   photoId: string,
   faceIndex: number,
 ): Promise<string | undefined> {
-  const margin = 0.15;
   const width = face.box[2] - face.box[0];
   const height = face.box[3] - face.box[1];
+  const side = Math.max(width, height) * 1.5;
+  const centerX = (face.box[0] + face.box[2]) / 2;
+  const centerY = (face.box[1] + face.box[3]) / 2;
   const originX = Math.max(
     0,
-    Math.floor((face.box[0] - width * margin) * sourceWidth / decodedWidth),
+    Math.floor((centerX - side / 2) * sourceWidth / decodedWidth),
   );
   const originY = Math.max(
     0,
-    Math.floor((face.box[1] - height * margin) * sourceHeight / decodedHeight),
+    Math.floor((centerY - side / 2) * sourceHeight / decodedHeight),
   );
+  const originalSideX = Math.ceil(side * sourceWidth / decodedWidth);
+  const originalSideY = Math.ceil(side * sourceHeight / decodedHeight);
+  const squareSide = Math.min(originalSideX, originalSideY);
   const cropWidth = Math.min(
     sourceWidth - originX,
-    Math.ceil(width * (1 + margin * 2) * sourceWidth / decodedWidth),
+    squareSide,
   );
   const cropHeight = Math.min(
     sourceHeight - originY,
-    Math.ceil(height * (1 + margin * 2) * sourceHeight / decodedHeight),
+    squareSide,
   );
   if (cropWidth <= 0 || cropHeight <= 0) return undefined;
   const result = await ImageManipulator.manipulateAsync(
     sourceUri,
     [
       { crop: { originX, originY, width: cropWidth, height: cropHeight } },
-      { resize: { width: 160, height: 160 } },
+      { resize: { width: 112, height: 112 } },
     ],
     { compress: 0.82, format: ImageManipulator.SaveFormat.JPEG },
   );
