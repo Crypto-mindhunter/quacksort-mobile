@@ -17,7 +17,7 @@ const MODEL_NAMES = ['det_10g.onnx', 'w600k_r50.onnx', '2d106det.onnx'] as const
 const MODEL_METADATA_NAMES = ['MODEL.LICENSE', 'manifest.json'] as const;
 const MODEL_DIRECTORY = new Directory(Paths.document, 'quacksort-models', 'buffalo_l');
 const MODEL_STATUS_FILE = new File(MODEL_DIRECTORY, 'ready.json');
-const MODEL_VERSION = 'buffalo_l@model-zoo-2026-09-03+clusters-v4';
+const MODEL_VERSION = 'buffalo_l@model-zoo-2026-09-03+notebook-baseline-v6';
 
 type RawImage = {
   rgba: Uint8Array;
@@ -364,6 +364,7 @@ export function recalculateLocalCentroids(
   const groups = new Map<number, number[][]>();
   Object.values(facesByPhoto).forEach((faces) => {
     faces.forEach(({ embedding, cluster }) => {
+      if (cluster < 0) return;
       if (!groups.has(cluster)) groups.set(cluster, []);
       groups.get(cluster)?.push(embedding);
     });
@@ -595,7 +596,9 @@ export async function sortPhotosOnDevice(
   for (const photoId of results.keys()) {
     if (results.get(photoId)?.status === 'failed') continue;
     const photoObservations = observations.filter((item) => item.photoId === photoId);
-    const personIds = [...new Set(photoObservations.map((item) => item.cluster))];
+    const personIds = [
+      ...new Set(photoObservations.map((item) => item.cluster).filter((cluster) => cluster >= 0)),
+    ];
     results.set(photoId, {
       ...results.get(photoId)!,
       person_ids: personIds,

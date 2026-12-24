@@ -1715,10 +1715,11 @@ PCA_MIN_FACE_COUNT = 16
 PCA_COMPONENTS_OR_VARIANCE = 0.70
 PCA_RANDOM_STATE = 42
 
-HDBSCAN_MAX_MIN_CLUSTER_SIZE = 3
+HDBSCAN_MAX_MIN_CLUSTER_SIZE = 2
 HDBSCAN_METRIC = "euclidean"
 
 MERGE_MIN_SOURCE_COHESION = 0.55
+NOTEBOOK_FRAGMENT_MERGE_SIMILARITY = 0.168
 MERGE_MIN_CENTROID_SIMILARITY = 0.55
 MERGE_MIN_POINT_SIMILARITY = 0.65
 MERGE_MIN_POINT_FRACTION = 0.40
@@ -1991,8 +1992,12 @@ class SortJob(threading.Thread):
         """Run notebook-derived iterative merges, then automatic low-cohesion splits."""
         self.message = "Quacking lookalike eggs into shared baskets..."
         self.progress = 84.0
-        refined = self._refine_merges(X, labels)
+        refined = self._consolidate_notebook_fragments(X, labels)
+        refined = self._refine_merges(X, refined)
         self.progress = 89.0
+        if HDBSCAN_MAX_MIN_CLUSTER_SIZE == 2:
+            self.progress = 94.0
+            return refined
         split_candidates = [
             int(cluster_id) for cluster_id in np.unique(refined)
             if cluster_id != -1
@@ -2009,6 +2014,29 @@ class SortJob(threading.Thread):
                 refined = self._recursive_split(X, refined, cluster_id)
         self.progress = 94.0
         return refined
+
+    def _consolidate_notebook_fragments(self, X: Any, labels: Any) -> Any:
+        labels = np.asarray(labels, dtype=int).copy()
+        while True:
+            cluster_ids = [int(cluster) for cluster in np.unique(labels) if cluster != -1]
+            if len(cluster_ids) < 2:
+                return labels
+            centroids: dict[int, Any] = {}
+            for cluster_id in cluster_ids:
+                centroid = np.asarray(X[labels == cluster_id], dtype=np.float32).mean(axis=0)
+                centroids[cluster_id] = centroid / max(float(np.linalg.norm(centroid)), 1e-12)
+            best: tuple[float, int, int] | None = None
+            for index, left in enumerate(cluster_ids):
+                for right in cluster_ids[index + 1:]:
+                    similarity = float(np.dot(centroids[left], centroids[right]))
+                    if similarity >= NOTEBOOK_FRAGMENT_MERGE_SIMILARITY:
+                        if best is None or similarity > best[0]:
+                            best = (similarity, left, right)
+            if best is None:
+                return labels
+            _, left, right = best
+            survivor, absorbed = sorted((left, right))
+            labels[labels == absorbed] = survivor
 
     @staticmethod
     def _utc_now() -> str:

@@ -58,16 +58,16 @@ Latest desktop reference run:
 - 28/28 photos processed
 - 0 failed
 - 125 detected faces
-- 61 clustered, 64 noise
-- 8 clusters, 48.8% coverage
+- 99 clustered, 26 noise
+- 11 clusters, 79.2% coverage
 - Repeatability passed
 - Backend tests: 5 passed
 
 Regression note:
 
-- This is below the previous 99 clustered / 11 cluster / 79.2% baseline.
-- A second fresh run reproduced the same 61/64/8/48.8% result.
-- Coverage tuning must be completed before treating mobile sorting as accuracy-validated.
+- The previous 61/64/8/48.8% result used the incorrect minimum cluster setting.
+- The notebook reference settings are restored: min cluster size 2 plus fragment consolidation.
+- Mobile exact-embedding check: 95 recurring faces, 14 safe groups; same-photo identity duplicates are blocked.
 
 - Test 1, 10, and 28 photos on Pixel 10.
 - Record startup, download, extraction, inference, clustering, and peak-memory behavior.

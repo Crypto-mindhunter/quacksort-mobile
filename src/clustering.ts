@@ -4,8 +4,9 @@ export type ClusterObservation = {
   photoId?: string;
 };
 
-export const CLUSTER_THRESHOLD = 0.34;
+export const CLUSTER_THRESHOLD = 0.25;
 const STRONG_CLUSTER_THRESHOLD = 0.5;
+const FRAGMENT_MERGE_THRESHOLD = 0.08;
 
 export function cosine(left: number[], right: number[]): number {
   let dot = 0;
@@ -134,5 +135,69 @@ export function assignStableClusters<T extends ClusterObservation>(
     }
     observation.cluster = rootToCluster.get(root) as number;
   });
+  const fragments = new Map<number, T[]>();
+  observations.forEach((observation) => {
+    if (!fragments.has(observation.cluster)) fragments.set(observation.cluster, []);
+    fragments.get(observation.cluster)?.push(observation);
+  });
+  const groupMetadata = [...fragments]
+    .map(([cluster, faces]) => ({
+    cluster,
+    faces,
+    photos: new Set(faces.map((face) => face.photoId).filter(Boolean)),
+    centroid: normalizedCentroid(faces.map((face) => face.embedding)),
+    }))
+    .filter((group) => {
+      if (group.photos.size >= 2) return true;
+      group.faces.forEach((face) => {
+        face.cluster = -1;
+      });
+      return false;
+    });
+  let merge = true;
+  while (merge) {
+    merge = false;
+    let best:
+      | { similarity: number; left: (typeof groupMetadata)[number]; right: (typeof groupMetadata)[number] }
+      | undefined;
+    for (let left = 0; left < groupMetadata.length; left += 1) {
+      for (let right = left + 1; right < groupMetadata.length; right += 1) {
+        const leftGroup = groupMetadata[left];
+        const rightGroup = groupMetadata[right];
+        if (!leftGroup.faces.length || !rightGroup.faces.length) continue;
+        if ([...leftGroup.photos].some((photoId) => rightGroup.photos.has(photoId))) continue;
+        const similarity = cosine(leftGroup.centroid, rightGroup.centroid);
+        if (
+          similarity >= FRAGMENT_MERGE_THRESHOLD &&
+          (!best || similarity > best.similarity)
+        ) {
+          best = { similarity, left: leftGroup, right: rightGroup };
+        }
+      }
+    }
+    if (best) {
+      const survivor = best.left.cluster < best.right.cluster ? best.left : best.right;
+      const absorbed = survivor === best.left ? best.right : best.left;
+      absorbed.faces.forEach((face) => {
+        face.cluster = survivor.cluster;
+      });
+      survivor.faces.push(...absorbed.faces);
+      survivor.photos = new Set([...survivor.photos, ...absorbed.photos]);
+      survivor.centroid = normalizedCentroid(survivor.faces.map((face) => face.embedding));
+      absorbed.faces = [];
+      absorbed.photos.clear();
+      merge = true;
+    }
+  }
   return nextClusterId;
+}
+
+function normalizedCentroid(embeddings: number[][]): number[] {
+  if (!embeddings.length) return [];
+  const centroid = Array.from({ length: embeddings[0].length }, (_, dimension) =>
+    embeddings.reduce((sum, embedding) => sum + embedding[dimension], 0) /
+    embeddings.length,
+  );
+  const norm = Math.sqrt(centroid.reduce((sum, value) => sum + value * value, 0));
+  return norm ? centroid.map((value) => value / norm) : centroid;
 }
