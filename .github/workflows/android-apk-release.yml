@@ -1,6 +1,12 @@
 name: Build Android APK Release
 
 on:
+  push:
+    branches:
+      - demo-apk
+    paths-ignore:
+      - '**.md'
+      - 'backend/**'
   workflow_dispatch:
     inputs:
       api_url:
@@ -16,13 +22,15 @@ on:
           - demo
           - live
       release_tag:
-        description: Release tag, for example v1.0.0
-        required: true
-        default: v1.0.0
+        description: Release tag; defaults to the package version
+        required: false
         type: string
 
 permissions:
   contents: write
+
+env:
+  APK_BUILD_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.build_mode || 'demo' }}
 
 jobs:
   build-apk:
@@ -56,35 +64,43 @@ jobs:
       - name: Validate release configuration
         env:
           API_URL: ${{ inputs.api_url }}
-          BUILD_MODE: ${{ inputs.build_mode }}
+          BUILD_MODE: ${{ env.APK_BUILD_MODE }}
         run: |
           node -e "const u=process.env.API_URL; if(process.env.BUILD_MODE==='live' && !/^https:\\/\\//.test(u)) throw new Error('api_url is required for live mode'); if(u.includes('REPLACE_WITH_YOUR_API_HOST')) throw new Error('Set a real API URL');"
           node -e "const p=require('./package.json'); if(!p.version) throw new Error('package version is required');"
       - name: Generate native Android project
         env:
           CI: "1"
-          EXPO_PUBLIC_DEMO_MODE: ${{ inputs.build_mode == 'demo' && 'true' || 'false' }}
+          EXPO_PUBLIC_DEMO_MODE: ${{ env.APK_BUILD_MODE == 'demo' && 'true' || 'false' }}
           EXPO_PUBLIC_API_URL: ${{ inputs.api_url }}
         run: npx expo prebuild --platform android --no-install
 
       - name: Build Android APK
         working-directory: android
         env:
-          EXPO_PUBLIC_DEMO_MODE: ${{ inputs.build_mode == 'demo' && 'true' || 'false' }}
+          EXPO_PUBLIC_DEMO_MODE: ${{ env.APK_BUILD_MODE == 'demo' && 'true' || 'false' }}
           EXPO_PUBLIC_API_URL: ${{ inputs.api_url }}
         run: |
           chmod +x gradlew
           ./gradlew assembleRelease
 
       - name: Prepare release APK
-        run: cp android/app/build/outputs/apk/release/app-release.apk "QuackSort-${{ inputs.release_tag }}.apk"
+        id: prepare
+        run: |
+          RELEASE_TAG="${{ inputs.release_tag }}"
+          if [ -z "$RELEASE_TAG" ]; then
+            VERSION="$(node -p "require('./package.json').version")"
+            RELEASE_TAG="v$VERSION"
+          fi
+          echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+          cp android/app/build/outputs/apk/release/app-release.apk "QuackSort-$RELEASE_TAG.apk"
 
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.release_tag }}
+          RELEASE_TAG: ${{ steps.prepare.outputs.tag }}
         run: |
           gh release create "$RELEASE_TAG" "QuackSort-$RELEASE_TAG.apk" \
             --repo "$GITHUB_REPOSITORY" \
             --title "QuackSort $RELEASE_TAG" \
-            --notes "Installable Android APK. Build mode: ${{ inputs.build_mode }}${{ inputs.api_url && format('. API: {0}', inputs.api_url) || '. Standalone UI demo; no backend required.' }}"
+            --notes "Installable Android APK. Build mode: $APK_BUILD_MODE${{ inputs.api_url && format('. API: {0}', inputs.api_url) || '. Standalone UI demo; no backend required.' }}"
