@@ -1,9 +1,8 @@
 import { Image, Platform } from 'react-native';
 import { Directory, DownloadTask, File, Paths } from 'expo-file-system';
 import * as ImageManipulator from 'expo-image-manipulator';
-import { InferenceSession, Tensor } from 'onnxruntime-react-native';
+import type { InferenceSession, Tensor as OrtTensor } from 'onnxruntime-react-native';
 import jpeg from 'jpeg-js';
-import { subscribe, unzip } from 'react-native-zip-archive';
 import type { ApiPhoto } from './api';
 
 const MODEL_URL =
@@ -36,6 +35,14 @@ type FaceObservation = {
 
 let detectorSession: InferenceSession | null = null;
 let recognitionSession: InferenceSession | null = null;
+let ortModule: typeof import('onnxruntime-react-native') | null = null;
+
+async function getOrtModule(): Promise<typeof import('onnxruntime-react-native')> {
+  if (!ortModule) {
+    ortModule = await import('onnxruntime-react-native');
+  }
+  return ortModule;
+}
 
 function getImageSize(uri: string): Promise<{ width: number; height: number }> {
   return new Promise((resolve, reject) => {
@@ -201,11 +208,12 @@ async function loadSessions(): Promise<
   if (detectorSession && recognitionSession) {
     return [detectorSession, recognitionSession];
   }
-  detectorSession = await InferenceSession.create(
+  const { InferenceSession: RuntimeInferenceSession } = await getOrtModule();
+  detectorSession = await RuntimeInferenceSession.create(
     new File(MODEL_DIRECTORY, 'det_10g.onnx').uri,
     { graphOptimizationLevel: 'all', intraOpNumThreads: 2 },
   );
-  recognitionSession = await InferenceSession.create(
+  recognitionSession = await RuntimeInferenceSession.create(
     new File(MODEL_DIRECTORY, 'w600k_r50.onnx').uri,
     { graphOptimizationLevel: 'all', intraOpNumThreads: 2 },
   );
@@ -217,6 +225,7 @@ async function detectFaces(image: RawImage, session: InferenceSession): Promise<
   inputWidth: number;
   inputHeight: number;
 }> {
+  const { Tensor } = await getOrtModule();
   const paddedWidth = 640;
   const paddedHeight = 640;
   const input = new Tensor('float32', letterboxToNchw(image), [
@@ -227,13 +236,13 @@ async function detectFaces(image: RawImage, session: InferenceSession): Promise<
   ]);
   const result = await session.run({ [session.inputNames[0]]: input }, session.outputNames);
   const scores = session.outputNames.slice(0, 3).map(
-    (name) => (result[name] as Tensor).data as Float32Array,
+    (name) => (result[name] as OrtTensor).data as Float32Array,
   );
   const boxes = session.outputNames.slice(3, 6).map(
-    (name) => (result[name] as Tensor).data as Float32Array,
+    (name) => (result[name] as OrtTensor).data as Float32Array,
   );
   const landmarks = session.outputNames.slice(6, 9).map(
-    (name) => (result[name] as Tensor).data as Float32Array,
+    (name) => (result[name] as OrtTensor).data as Float32Array,
   );
   const faces: FaceDetection[] = [];
   const strides = [8, 16, 32];
@@ -279,6 +288,7 @@ async function recognizeFace(
   landmarks: number[][],
   session: InferenceSession,
 ): Promise<number[]> {
+  const { Tensor } = await getOrtModule();
   const input = new Tensor('float32', recognitionInput(detectorImage, landmarks), [
     1,
     3,
@@ -286,7 +296,7 @@ async function recognizeFace(
     112,
   ]);
   const result = await session.run({ [session.inputNames[0]]: input }, session.outputNames);
-  const values = Array.from((result[session.outputNames[0]] as Tensor).data as Float32Array);
+  const values = Array.from((result[session.outputNames[0]] as OrtTensor).data as Float32Array);
   const norm = Math.sqrt(values.reduce((sum, value) => sum + value * value, 0));
   return norm ? values.map((value) => value / norm) : values;
 }
@@ -393,6 +403,7 @@ export async function downloadSortingResources(
   const extraction = new Directory(Paths.cache, 'quacksort-model-extract');
   if (extraction.exists) extraction.delete();
   extraction.create({ intermediates: true });
+  const { subscribe, unzip } = await import('react-native-zip-archive');
   const subscription = subscribe(({ progress }) => {
     onProgress(Math.round(80 + progress * 0.18), 'Installing model files');
   });
