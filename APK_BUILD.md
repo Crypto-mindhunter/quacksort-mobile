@@ -20,6 +20,10 @@ Example:
 npm run build:demo-apk
 ```
 
+On GitHub, use **Build Android APK Release**, select `demo`, and choose
+`demo-apk` as the branch. GitHub Actions builds the APK directly with Expo prebuild
+and Android Gradle—no Expo account or `EXPO_TOKEN` is required for this demo path.
+
 This APK uses bundled sample photos and simulated sorting. It is suitable for UI
 testing, sharing screenshots, and confirming installation on Android. Real desktop
 sync and backend processing are intentionally disabled.
@@ -37,7 +41,7 @@ The result is a signed, installable APK suitable for internal testing.
 
 The repository includes `.github/workflows/android-apk-release.yml`.
 
-Configure these once:
+For the optional EAS/live path, configure these once:
 
 1. Initialize EAS in this project with `npx --yes eas-cli@latest login` and `npx --yes eas-cli@latest init`.
 2. Add `EXPO_TOKEN` as a GitHub Actions repository secret.
