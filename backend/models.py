@@ -43,5 +43,4 @@ class SyncJoin(BaseModel):
 
 class PhotoAction(BaseModel):
     photo_ids: list[str] = Field(min_length=1)
-    action: Literal["favorite", "unfavorite"] 
-
+    action: Literal["favorite", "unfavorite"]
