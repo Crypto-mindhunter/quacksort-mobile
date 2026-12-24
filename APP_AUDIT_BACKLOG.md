@@ -41,6 +41,7 @@ Status: code complete; Pixel incremental/rerun validation pending
 - Reuse existing centroids and person IDs during incremental sorting.
 - Preserve user-renamed people across reruns.
 - Use strong direct matches plus reciprocal nearest-neighbor matching for pose/lighting variation.
+- Require a cluster to appear in at least two distinct photos before creating a person card.
 
 Acceptance:
 

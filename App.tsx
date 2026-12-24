@@ -124,6 +124,7 @@ const { width: windowWidth } = Dimensions.get('window');
 const wideLayout = windowWidth > 700;
 const nativeAnimations = Platform.OS !== 'web';
 const brandDuck = require('./assets/brand-duck.webp');
+const MIN_PERSON_PHOTOS = 2;
 
 function appTap() {
   if (Platform.OS !== 'web') {
@@ -2129,7 +2130,10 @@ function QuackSortApp() {
     [backendAlbums, localAlbums],
   );
   const visiblePeople = useMemo(
-    () => [...(backendPeople || []), ...localPeople],
+    () =>
+      [...(backendPeople || []), ...localPeople].filter(
+        (person) => !person.id.startsWith('local-') || person.photos >= MIN_PERSON_PHOTOS,
+      ),
     [backendPeople, localPeople],
   );
 
