@@ -1,0 +1,500 @@
+import { Image, Platform } from 'react-native';
+import { Directory, DownloadTask, File, Paths } from 'expo-file-system';
+import * as ImageManipulator from 'expo-image-manipulator';
+import { InferenceSession, Tensor } from 'onnxruntime-react-native';
+import jpeg from 'jpeg-js';
+import { subscribe, unzip } from 'react-native-zip-archive';
+import type { ApiPhoto } from './api';
+
+const MODEL_URL =
+  'https://github.com/deepinsight/insightface/releases/download/model-zoo/buffalo_l.zip';
+const MODEL_ZIP_SIZE = 288_621_354;
+const MODEL_NAMES = ['det_10g.onnx', 'w600k_r50.onnx', '2d106det.onnx'] as const;
+const MODEL_METADATA_NAMES = ['MODEL.LICENSE', 'manifest.json'] as const;
+const MODEL_DIRECTORY = new Directory(Paths.document, 'quacksort-models', 'buffalo_l');
+const MODEL_STATUS_FILE = new File(MODEL_DIRECTORY, 'ready.json');
+const CLUSTER_THRESHOLD = 0.55;
+
+type RawImage = {
+  rgba: Uint8Array;
+  width: number;
+  height: number;
+};
+
+type FaceDetection = {
+  box: [number, number, number, number];
+  score: number;
+  landmarks: number[][];
+};
+
+type FaceObservation = {
+  photoId: string;
+  embedding: number[];
+  cluster: number;
+  score: number;
+};
+
+let detectorSession: InferenceSession | null = null;
+let recognitionSession: InferenceSession | null = null;
+
+function getImageSize(uri: string): Promise<{ width: number; height: number }> {
+  return new Promise((resolve, reject) => {
+    Image.getSize(
+      uri,
+      (width, height) => resolve({ width, height }),
+      (error) => reject(error),
+    );
+  });
+}
+
+async function decodeImage(uri: string, longestSide: number): Promise<{
+  image: RawImage;
+  originalWidth: number;
+  originalHeight: number;
+  scale: number;
+}> {
+  const original = await getImageSize(uri);
+  const scale = Math.min(1, longestSide / Math.max(original.width, original.height));
+  const resized = await ImageManipulator.manipulateAsync(
+    uri,
+    [
+      {
+        resize: {
+          width: Math.max(1, Math.round(original.width * scale)),
+          height: Math.max(1, Math.round(original.height * scale)),
+        },
+      },
+    ],
+    { compress: 1, format: ImageManipulator.SaveFormat.JPEG },
+  );
+  const bytes = new Uint8Array(await new File(resized.uri).arrayBuffer());
+  const decoded = jpeg.decode(bytes, { useTArray: true });
+  return {
+    image: { rgba: decoded.data, width: decoded.width, height: decoded.height },
+    originalWidth: original.width,
+    originalHeight: original.height,
+    scale,
+  };
+}
+
+function letterboxToNchw(image: RawImage, size = 640): Float32Array {
+  const output = new Float32Array(3 * size * size);
+  const channelSize = size * size;
+  for (let y = 0; y < image.height; y += 1) {
+    for (let x = 0; x < image.width; x += 1) {
+      const source = (y * image.width + x) * 4;
+      const target = y * size + x;
+      output[target] = (image.rgba[source] - 127.5) / 128;
+      output[channelSize + target] = (image.rgba[source + 1] - 127.5) / 128;
+      output[2 * channelSize + target] = (image.rgba[source + 2] - 127.5) / 128;
+    }
+  }
+  return output;
+}
+
+function bilinearPixel(image: RawImage, x: number, y: number, channel: number): number {
+  if (x < 0 || y < 0 || x >= image.width - 1 || y >= image.height - 1) return 0;
+  const x0 = Math.floor(x);
+  const y0 = Math.floor(y);
+  const xWeight = x - x0;
+  const yWeight = y - y0;
+  const at = (px: number, py: number) =>
+    image.rgba[(py * image.width + px) * 4 + channel];
+  const top = at(x0, y0) * (1 - xWeight) + at(x0 + 1, y0) * xWeight;
+  const bottom = at(x0, y0 + 1) * (1 - xWeight) + at(x0 + 1, y0 + 1) * xWeight;
+  return top * (1 - yWeight) + bottom * yWeight;
+}
+
+function similarityTransform(source: number[][]): number[] {
+  const destination = [
+    [38.2946, 51.6963],
+    [73.5318, 51.5014],
+    [56.0252, 71.7366],
+    [41.5493, 92.3655],
+    [70.7299, 92.2041],
+  ];
+  const sourceMean = source.reduce(
+    (sum, point) => [sum[0] + point[0] / 5, sum[1] + point[1] / 5],
+    [0, 0],
+  );
+  const destinationMean = destination.reduce(
+    (sum, point) => [sum[0] + point[0] / 5, sum[1] + point[1] / 5],
+    [0, 0],
+  );
+  let numerator = 0;
+  let denominator = 0;
+  let cross = 0;
+  for (let index = 0; index < 5; index += 1) {
+    const sx = source[index][0] - sourceMean[0];
+    const sy = source[index][1] - sourceMean[1];
+    const dx = destination[index][0] - destinationMean[0];
+    const dy = destination[index][1] - destinationMean[1];
+    numerator += sx * dx + sy * dy;
+    cross += sy * dx - sx * dy;
+    denominator += sx * sx + sy * sy;
+  }
+  const a = denominator ? numerator / denominator : 1;
+  const b = denominator ? cross / denominator : 0;
+  return [
+    a,
+    b,
+    destinationMean[0] - a * sourceMean[0] - b * sourceMean[1],
+    -b,
+    a,
+    destinationMean[1] + b * sourceMean[0] - a * sourceMean[1],
+  ];
+}
+
+function recognitionInput(image: RawImage, landmarks: number[][]): Float32Array {
+  const transform = similarityTransform(landmarks);
+  const output = new Float32Array(3 * 112 * 112);
+  const channelSize = 112 * 112;
+  const determinant = transform[0] * transform[4] - transform[1] * transform[3];
+  const inverse = [
+    transform[4] / determinant,
+    -transform[1] / determinant,
+    -transform[3] / determinant,
+    transform[0] / determinant,
+  ];
+  for (let y = 0; y < 112; y += 1) {
+    for (let x = 0; x < 112; x += 1) {
+      const sourceX =
+        inverse[0] * (x - transform[2]) + inverse[1] * (y - transform[5]);
+      const sourceY =
+        inverse[2] * (x - transform[2]) + inverse[3] * (y - transform[5]);
+      const index = y * 112 + x;
+      output[index] = (bilinearPixel(image, sourceX, sourceY, 0) - 127.5) / 127.5;
+      output[channelSize + index] =
+        (bilinearPixel(image, sourceX, sourceY, 1) - 127.5) / 127.5;
+      output[2 * channelSize + index] =
+        (bilinearPixel(image, sourceX, sourceY, 2) - 127.5) / 127.5;
+    }
+  }
+  return output;
+}
+
+function nms(faces: FaceDetection[], threshold = 0.4): FaceDetection[] {
+  const sorted = [...faces].sort((left, right) => right.score - left.score);
+  const kept: FaceDetection[] = [];
+  while (sorted.length) {
+    const current = sorted.shift();
+    if (!current) break;
+    kept.push(current);
+    for (let index = sorted.length - 1; index >= 0; index -= 1) {
+      const [ax1, ay1, ax2, ay2] = current.box;
+      const [bx1, by1, bx2, by2] = sorted[index].box;
+      const width = Math.max(0, Math.min(ax2, bx2) - Math.max(ax1, bx1));
+      const height = Math.max(0, Math.min(ay2, by2) - Math.max(ay1, by1));
+      const intersection = width * height;
+      const currentArea = Math.max(0, ax2 - ax1) * Math.max(0, ay2 - ay1);
+      const otherArea = Math.max(0, bx2 - bx1) * Math.max(0, by2 - by1);
+      const union = currentArea + otherArea - intersection;
+      if (union > 0 && intersection / union > threshold) sorted.splice(index, 1);
+    }
+  }
+  return kept;
+}
+
+async function loadSessions(): Promise<
+  [InferenceSession, InferenceSession]
+> {
+  if (detectorSession && recognitionSession) {
+    return [detectorSession, recognitionSession];
+  }
+  detectorSession = await InferenceSession.create(
+    new File(MODEL_DIRECTORY, 'det_10g.onnx').uri,
+    { graphOptimizationLevel: 'all', intraOpNumThreads: 2 },
+  );
+  recognitionSession = await InferenceSession.create(
+    new File(MODEL_DIRECTORY, 'w600k_r50.onnx').uri,
+    { graphOptimizationLevel: 'all', intraOpNumThreads: 2 },
+  );
+  return [detectorSession, recognitionSession];
+}
+
+async function detectFaces(image: RawImage, session: InferenceSession): Promise<{
+  faces: FaceDetection[];
+  inputWidth: number;
+  inputHeight: number;
+}> {
+  const paddedWidth = 640;
+  const paddedHeight = 640;
+  const input = new Tensor('float32', letterboxToNchw(image), [
+    1,
+    3,
+    paddedHeight,
+    paddedWidth,
+  ]);
+  const result = await session.run({ [session.inputNames[0]]: input }, session.outputNames);
+  const scores = session.outputNames.slice(0, 3).map(
+    (name) => (result[name] as Tensor).data as Float32Array,
+  );
+  const boxes = session.outputNames.slice(3, 6).map(
+    (name) => (result[name] as Tensor).data as Float32Array,
+  );
+  const landmarks = session.outputNames.slice(6, 9).map(
+    (name) => (result[name] as Tensor).data as Float32Array,
+  );
+  const faces: FaceDetection[] = [];
+  const strides = [8, 16, 32];
+  for (let level = 0; level < 3; level += 1) {
+    const stride = strides[level];
+    const height = paddedHeight / stride;
+    const width = paddedWidth / stride;
+    const scoreData = scores[level];
+    const boxData = boxes[level];
+    const landmarkData = landmarks[level];
+    for (let index = 0; index < scoreData.length; index += 1) {
+      if (scoreData[index] < 0.5) continue;
+      const gridIndex = Math.floor(index / 2);
+      const gridY = Math.floor(gridIndex / width);
+      const gridX = gridIndex - gridY * width;
+      const centerX = gridX * stride;
+      const centerY = gridY * stride;
+      const boxOffset = index * 4;
+      const landmarkOffset = index * 10;
+      const faceBox: [number, number, number, number] = [
+        centerX - boxData[boxOffset] * stride,
+        centerY - boxData[boxOffset + 1] * stride,
+        centerX + boxData[boxOffset + 2] * stride,
+        centerY + boxData[boxOffset + 3] * stride,
+      ];
+      const faceLandmarks: number[][] = [];
+      for (let point = 0; point < 5; point += 1) {
+        faceLandmarks.push([
+          centerX + landmarkData[landmarkOffset + point * 2] * stride,
+          centerY + landmarkData[landmarkOffset + point * 2 + 1] * stride,
+        ]);
+      }
+      if (faceBox[2] > faceBox[0] && faceBox[3] > faceBox[1]) {
+        faces.push({ box: faceBox, score: scoreData[index], landmarks: faceLandmarks });
+      }
+    }
+  }
+  return { faces: nms(faces).slice(0, 30), inputWidth: paddedWidth, inputHeight: paddedHeight };
+}
+
+async function recognizeFace(
+  detectorImage: RawImage,
+  landmarks: number[][],
+  session: InferenceSession,
+): Promise<number[]> {
+  const input = new Tensor('float32', recognitionInput(detectorImage, landmarks), [
+    1,
+    3,
+    112,
+    112,
+  ]);
+  const result = await session.run({ [session.inputNames[0]]: input }, session.outputNames);
+  const values = Array.from((result[session.outputNames[0]] as Tensor).data as Float32Array);
+  const norm = Math.sqrt(values.reduce((sum, value) => sum + value * value, 0));
+  return norm ? values.map((value) => value / norm) : values;
+}
+
+function cosine(left: number[], right: number[]): number {
+  let dot = 0;
+  let leftNorm = 0;
+  let rightNorm = 0;
+  for (let index = 0; index < left.length; index += 1) {
+    dot += left[index] * right[index];
+    leftNorm += left[index] * left[index];
+    rightNorm += right[index] * right[index];
+  }
+  return dot / Math.sqrt(leftNorm * rightNorm);
+}
+
+function clusterFaces(observations: FaceObservation[]): void {
+  const parent = observations.map((_, index) => index);
+  const find = (value: number): number => {
+    let current = value;
+    while (parent[current] !== current) current = parent[current];
+    while (parent[value] !== value) {
+      const next = parent[value];
+      parent[value] = current;
+      value = next;
+    }
+    return current;
+  };
+  const union = (left: number, right: number) => {
+    const leftRoot = find(left);
+    const rightRoot = find(right);
+    if (leftRoot !== rightRoot) parent[rightRoot] = leftRoot;
+  };
+  for (let left = 0; left < observations.length; left += 1) {
+    for (let right = left + 1; right < observations.length; right += 1) {
+      if (cosine(observations[left].embedding, observations[right].embedding) >= CLUSTER_THRESHOLD) {
+        union(left, right);
+      }
+    }
+  }
+  const rootToCluster = new Map<number, number>();
+  observations.forEach((observation, index) => {
+    const root = find(index);
+    if (!rootToCluster.has(root)) rootToCluster.set(root, rootToCluster.size);
+    observation.cluster = rootToCluster.get(root) || 0;
+  });
+}
+
+function qualityScore(image: RawImage, faces: FaceDetection[]): number {
+  let luminanceSum = 0;
+  let luminanceSquared = 0;
+  let exposurePenalty = 0;
+  const sampleCount = Math.max(1, Math.floor(image.width * image.height / 4));
+  for (let index = 0; index < sampleCount; index += 1) {
+    const pixel = Math.floor(index * image.width * image.height / sampleCount);
+    const rgba = pixel * 4;
+    const luminance =
+      image.rgba[rgba] * 0.299 +
+      image.rgba[rgba + 1] * 0.587 +
+      image.rgba[rgba + 2] * 0.114;
+    luminanceSum += luminance / 255;
+    luminanceSquared += (luminance / 255) ** 2;
+    if (luminance < 18 || luminance > 242) exposurePenalty += 1 / sampleCount;
+  }
+  const mean = luminanceSum / sampleCount;
+  const contrast = Math.sqrt(Math.max(0, luminanceSquared / sampleCount - mean * mean));
+  const exposure = Math.max(0, 1 - Math.abs(mean - 0.52) * 2 - exposurePenalty);
+  const faceQuality = faces.length
+    ? Math.min(1, faces.reduce((sum, face) => sum + face.score, 0) / faces.length)
+    : 0;
+  return Math.max(0, Math.min(1, faceQuality * 0.35 + contrast * 2.5 * 0.35 + exposure * 0.3));
+}
+
+export function sortingResourcesReady(): boolean {
+  if (Platform.OS === 'web') return false;
+  return MODEL_STATUS_FILE.exists && MODEL_NAMES.every((name) =>
+    new File(MODEL_DIRECTORY, name).exists,
+  );
+}
+
+export async function downloadSortingResources(
+  onProgress: (percent: number, phase: string) => void,
+): Promise<void> {
+  if (Platform.OS === 'web') throw new Error('Offline model inference is Android-only.');
+  const storageNeeded = 900_000_000;
+  if (Paths.availableDiskSpace < storageNeeded) {
+    throw new Error(
+      `This research model needs about 900 MB temporarily. Free some device storage and retry.`,
+    );
+  }
+  MODEL_DIRECTORY.create({ idempotent: true, intermediates: true });
+  const archive = new File(Paths.cache, 'quacksort-buffalo_l.zip');
+  if (archive.exists) archive.delete();
+  onProgress(0, 'Downloading research model');
+  const task = new DownloadTask(MODEL_URL, archive, {
+    onProgress: ({ bytesWritten, totalBytes }) => {
+      if (totalBytes > 0) onProgress(Math.round((bytesWritten / totalBytes) * 80), 'Downloading sorting model');
+    },
+  });
+  const downloaded = await task.downloadAsync();
+  if (!downloaded || !downloaded.size || downloaded.size !== MODEL_ZIP_SIZE) {
+    throw new Error('The model archive was incomplete. Please retry on a stable connection.');
+  }
+  const extraction = new Directory(Paths.cache, 'quacksort-model-extract');
+  if (extraction.exists) extraction.delete();
+  extraction.create({ intermediates: true });
+  const subscription = subscribe(({ progress }) => {
+    onProgress(Math.round(80 + progress * 0.18), 'Installing model files');
+  });
+  try {
+    await unzip(archive.uri, extraction.uri);
+  } finally {
+    subscription.remove();
+  }
+  const pending = [...MODEL_NAMES];
+  const copiedMetadata = new Set<string>();
+  const visit = async (directory: Directory): Promise<void> => {
+    for (const entry of directory.list()) {
+      if (entry instanceof Directory) {
+        await visit(entry);
+      } else if (pending.includes(entry.name as (typeof MODEL_NAMES)[number])) {
+        await entry.copy(new File(MODEL_DIRECTORY, entry.name), { overwrite: true });
+        pending.splice(pending.indexOf(entry.name as (typeof MODEL_NAMES)[number]), 1);
+      } else if (MODEL_METADATA_NAMES.includes(entry.name as (typeof MODEL_METADATA_NAMES)[number])) {
+        await entry.copy(new File(MODEL_DIRECTORY, entry.name), { overwrite: true });
+        copiedMetadata.add(entry.name);
+      }
+    }
+  };
+  await visit(extraction);
+  if (pending.length) throw new Error(`Downloaded model pack is incomplete: ${pending.join(', ')}`);
+  await MODEL_STATUS_FILE.write(
+    JSON.stringify({
+      model: 'buffalo_l',
+      license: 'non-commercial research demo only',
+      source: MODEL_URL,
+      metadata: [...copiedMetadata],
+      installedAt: new Date().toISOString(),
+    }),
+  );
+  extraction.delete();
+  archive.delete();
+  onProgress(100, 'Sorting model ready');
+}
+
+export async function sortPhotosOnDevice(
+  photos: ApiPhoto[],
+  onProgress: (percent: number, message: string) => void,
+): Promise<ApiPhoto[]> {
+  if (!sortingResourcesReady()) throw new Error('Download the sorting model first.');
+  const pending = photos.filter((photo) => photo.id.startsWith('device-') && photo.status !== 'done');
+  if (!pending.length) throw new Error('Add new device photos before sorting.');
+  const [detector, recognition] = await loadSessions();
+  const observations: FaceObservation[] = [];
+  const results = new Map<string, ApiPhoto>();
+  let completed = 0;
+  for (const photo of pending) {
+    try {
+      onProgress(Math.round((completed / pending.length) * 80), `Inspecting ${photo.original_name}`);
+      const decoded = await decodeImage(photo.thumbnail_url, 640);
+      const detectorImage: RawImage = {
+        rgba: new Uint8Array(640 * 640 * 4),
+        width: 640,
+        height: 640,
+      };
+      const sourceRowBytes = decoded.image.width * 4;
+      for (let y = 0; y < decoded.image.height; y += 1) {
+        detectorImage.rgba.set(
+          decoded.image.rgba.subarray(y * sourceRowBytes, (y + 1) * sourceRowBytes),
+          y * detectorImage.width * 4,
+        );
+      }
+      const detection = await detectFaces(detectorImage, detector);
+      const photoObservations: FaceObservation[] = [];
+      for (const face of detection.faces) {
+        const landmarks = face.landmarks.map(([x, y]) => [x, y]);
+        const embedding = await recognizeFace(detectorImage, landmarks, recognition);
+        photoObservations.push({
+          photoId: photo.id,
+          embedding,
+          cluster: -1,
+          score: face.score,
+        });
+      }
+      observations.push(...photoObservations);
+      results.set(photo.id, {
+        ...photo,
+        face_count: photoObservations.length,
+        raw_quality: { ...photo.raw_quality, total_score: qualityScore(decoded.image, detection.faces) },
+      });
+    } catch (error) {
+      results.set(photo.id, { ...photo, status: 'failed' });
+      console.error(`Could not analyze ${photo.original_name}`, error);
+    }
+    completed += 1;
+    onProgress(Math.round((completed / pending.length) * 80), 'Faces analyzed');
+  }
+  clusterFaces(observations);
+  for (const photoId of results.keys()) {
+    if (results.get(photoId)?.status === 'failed') continue;
+    const photoObservations = observations.filter((item) => item.photoId === photoId);
+    const personIds = [...new Set(photoObservations.map((item) => item.cluster))];
+    results.set(photoId, {
+      ...results.get(photoId)!,
+      person_ids: personIds,
+      status: 'done',
+    });
+  }
+  onProgress(92, 'Building personal galleries');
+  return photos.map((photo) => results.get(photo.id) || photo);
+}

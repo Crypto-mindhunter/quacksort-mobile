@@ -75,6 +75,11 @@ import packageInfo from './package.json';
 import { checkForAppUpdate, downloadAndInstallAppUpdate } from './src/updates';
 import { loadLocalLibrary, removeStoredPhoto, saveLocalLibrary, storePickerPhoto } from './src/localLibrary';
 import {
+  downloadSortingResources,
+  sortPhotosOnDevice,
+  sortingResourcesReady,
+} from './src/sortingEngine';
+import {
   absoluteApiUrl,
   createEvent as createBackendEvent,
   createAlbum as createBackendAlbum,
@@ -572,6 +577,7 @@ function SortScreen({
   onRefresh,
   onNotify,
   onDevicePhotosSelected,
+  onLocalPhotosSorted,
 }: {
   eventId: string | null;
   eventPhotoCount: number;
@@ -581,28 +587,19 @@ function SortScreen({
   onRefresh: () => void;
   onNotify: (message: string) => void;
   onDevicePhotosSelected: (assets: ImagePicker.ImagePickerAsset[]) => Promise<number>;
+  onLocalPhotosSorted: (photos: ApiPhoto[]) => void;
 }) {
   const [progress, setProgress] = useState(0);
   const [running, setRunning] = useState(false);
   const [activeJob, setActiveJob] = useState<SortJob | null>(null);
   const [importedPhotos, setImportedPhotos] = useState(0);
   const [error, setError] = useState('');
+  const [resourcesReady, setResourcesReady] = useState(false);
+  const [downloadingResources, setDownloadingResources] = useState(false);
 
   useEffect(() => {
-    if (!running) return;
-    if (eventId && activeJob) return;
-    const timer = setInterval(() => {
-      setProgress((value) => {
-        const next = Math.min(100, value + 4);
-        if (next === 100) {
-          setRunning(false);
-          if (Platform.OS !== 'web') void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-        }
-        return next;
-      });
-    }, 90);
-    return () => clearInterval(timer);
-  }, [running, eventId, activeJob]);
+    setResourcesReady(sortingResourcesReady());
+  }, []);
 
   useEffect(() => {
     if (!activeJob || !eventId) return;
@@ -686,7 +683,59 @@ function SortScreen({
   const beginSort = async () => {
     setError('');
     if (!eventId) {
-      onNotify('Face sorting needs the on-device pipeline; photos are safely saved for now');
+      if (!resourcesReady) {
+        Alert.alert(
+          'Download sorting model?',
+          'QuackSort needs one 289 MB research model pack. It is downloaded directly from the official InsightFace release into private device storage and is for non-commercial demo use. Wi-Fi is recommended.',
+          [
+            { text: 'Not now', style: 'cancel' },
+            {
+              text: 'Download once',
+              onPress: async () => {
+                setDownloadingResources(true);
+                setProgress(0);
+                try {
+                  await downloadSortingResources((percent) => {
+                    setProgress(percent);
+                    setActiveJob(null);
+                  });
+                  setResourcesReady(true);
+                  setProgress(0);
+                  setError('');
+                  onNotify('Sorting model installed. Tap Sort these photos to begin.');
+                } catch (downloadError) {
+                  setError(
+                    downloadError instanceof Error
+                      ? downloadError.message
+                      : 'Could not download the sorting model.',
+                  );
+                } finally {
+                  setDownloadingResources(false);
+                }
+              },
+            },
+          ],
+        );
+        return;
+      }
+      setRunning(true);
+      setProgress(0);
+      try {
+        const sorted = await sortPhotosOnDevice(backendPhotos || [], (percent) => {
+          setProgress(percent);
+        });
+        onLocalPhotosSorted(sorted);
+        setProgress(100);
+        setError('');
+        onNotify('On-device face sorting complete');
+        if (Platform.OS !== 'web') {
+          void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        }
+      } catch (sortError) {
+        setError(sortError instanceof Error ? sortError.message : 'Local sorting failed.');
+      } finally {
+        setRunning(false);
+      }
       return;
     }
     setProgress(0);
@@ -751,8 +800,8 @@ function SortScreen({
         </View>
         <Text style={styles.sortHeroTitle}>Your memories stay yours.</Text>
         <Text style={styles.sortHeroText}>
-          Gallery features run locally. Face grouping becomes available when the native sorting
-          pipeline is bundled.
+          Photos, models, embeddings, and people data stay on this device. Sorting resumes offline
+          after the one-time model download.
         </Text>
       </LinearGradient>
 
@@ -825,15 +874,17 @@ function SortScreen({
         <Button
           icon={progress === 100 ? Check : WandSparkles}
           onPress={beginSort}
-          disabled={running || !eventId}
+          disabled={running || downloadingResources}
         >
           {running
             ? 'Sorting locally…'
-            : !eventId
-              ? 'Face pipeline required'
-              : progress === 100
-                ? 'Run again'
-                : 'Sort these photos'}
+            : downloadingResources
+              ? 'Installing model…'
+              : !eventId && !resourcesReady
+                ? 'Download sorting model'
+                : progress === 100
+                  ? 'Run again'
+                  : 'Sort these photos'}
         </Button>
         {error ? <Text style={styles.inlineError}>{error}</Text> : null}
       </View>
@@ -2215,6 +2266,32 @@ function QuackSortApp() {
     [showSuccess],
   );
 
+  const applyLocalSortResults = useCallback((sorted: ApiPhoto[]) => {
+    setDevicePhotos(sorted.filter((photo) => photo.id.startsWith('device-')));
+    const clusterIds = [
+      ...new Set(
+        sorted
+          .filter((photo) => photo.id.startsWith('device-'))
+          .flatMap((photo) => photo.person_ids),
+      ),
+    ].sort((left, right) => left - right);
+    if (clusterIds.length) {
+      const localPeople: Person[] = clusterIds.map((clusterId, index) => ({
+        id: `local-${clusterId}`,
+        name: `Quack ${index + 1}`,
+        initials: `Q${index + 1}`,
+        photos: sorted.filter(
+          (photo) =>
+            photo.id.startsWith('device-') && photo.person_ids.includes(clusterId),
+        ).length,
+        confidence: 82,
+        color: people[index % people.length].color,
+        avatarUrl: undefined,
+      }));
+      setBackendPeople([...(DEMO_MODE ? demoPeople : []), ...localPeople]);
+    }
+  }, []);
+
   const refreshBackend = useCallback(async () => {
     if (!serverOnline || !backendEvent) return;
     const [apiPeople, apiAlbums, apiPhotos, events] = await Promise.all([
@@ -2472,6 +2549,7 @@ function QuackSortApp() {
               onRefresh={() => void refreshBackend()}
               onNotify={showSuccess}
               onDevicePhotosSelected={addDevicePhotos}
+              onLocalPhotosSorted={applyLocalSortResults}
             />
           ) : null}
           {screen === 'people' ? (
@@ -2482,10 +2560,17 @@ function QuackSortApp() {
                 setPersonPhotos([]);
                 setSheet('person');
                 if (DEMO_MODE && !serverOnline) {
-                  const personIndex = Number(person.id.replace('demo-', '')) - 1;
-                  setPersonPhotos(
-                    demoPhotos.filter((photo) => photo.person_ids.includes(personIndex)),
-                  );
+                  if (person.id.startsWith('demo-')) {
+                    const personIndex = Number(person.id.replace('demo-', '')) - 1;
+                    setPersonPhotos(
+                      demoPhotos.filter((photo) => photo.person_ids.includes(personIndex)),
+                    );
+                  } else {
+                    const clusterId = Number(person.id.replace('local-', ''));
+                    setPersonPhotos(
+                      devicePhotos.filter((photo) => photo.person_ids.includes(clusterId)),
+                    );
+                  }
                 } else if (backendEvent && serverOnline) {
                   void listPersonPhotos(backendEvent.id, person.id)
                     .then(setPersonPhotos)

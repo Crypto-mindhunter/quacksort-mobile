@@ -39,11 +39,15 @@
 | Polling for desktop changes | Implemented |
 | Batch favorite/unfavorite API | Implemented |
 | Event switcher | Implemented |
-| Search across photos, dates, quality, people | Planned |
+| Search across local photo filenames | Implemented |
+| Search across dates, quality, people | Planned |
 | Multi-select and batch actions in UI | Planned |
 | Album rename/delete/edit membership | Planned |
 | ZIP export and sharing links | UX prototype only |
-| Offline mobile cache | Planned |
+| Offline local photo and metadata persistence | Implemented |
+| On-device face detection, recognition, and clustering | Implemented in the demo APK via ONNX Runtime |
+| One-tap research model download from official source | Implemented |
+| Commercially licensed production face models | Required before public commercial release |
 
 ## Desktop synchronization contract
 
