@@ -1,0 +1,75 @@
+export type ClusterObservation = {
+  embedding: number[];
+  cluster: number;
+};
+
+export const CLUSTER_THRESHOLD = 0.55;
+
+export function cosine(left: number[], right: number[]): number {
+  let dot = 0;
+  let leftNorm = 0;
+  let rightNorm = 0;
+  for (let index = 0; index < left.length; index += 1) {
+    dot += left[index] * right[index];
+    leftNorm += left[index] * left[index];
+    rightNorm += right[index] * right[index];
+  }
+  return dot / Math.sqrt(leftNorm * rightNorm);
+}
+
+export function assignStableClusters<T extends ClusterObservation>(
+  observations: T[],
+  centroids: Record<string, number[]>,
+  startingClusterId: number,
+): number {
+  for (const observation of observations) {
+    let bestCluster = -1;
+    let bestSimilarity = CLUSTER_THRESHOLD;
+    for (const [cluster, centroid] of Object.entries(centroids)) {
+      const similarity = cosine(observation.embedding, centroid);
+      if (similarity >= bestSimilarity) {
+        bestSimilarity = similarity;
+        bestCluster = Number(cluster);
+      }
+    }
+    observation.cluster = bestCluster;
+  }
+
+  const unassigned = observations
+    .map((observation, index) => ({ observation, index }))
+    .filter(({ observation }) => observation.cluster === -1);
+  const parent = unassigned.map((_, index) => index);
+  const find = (value: number): number => {
+    let current = value;
+    while (parent[current] !== current) current = parent[current];
+    return current;
+  };
+  const union = (left: number, right: number) => {
+    const leftRoot = find(left);
+    const rightRoot = find(right);
+    if (leftRoot !== rightRoot) parent[rightRoot] = leftRoot;
+  };
+  for (let left = 0; left < unassigned.length; left += 1) {
+    for (let right = left + 1; right < unassigned.length; right += 1) {
+      if (
+        cosine(
+          unassigned[left].observation.embedding,
+          unassigned[right].observation.embedding,
+        ) >= CLUSTER_THRESHOLD
+      ) {
+        union(left, right);
+      }
+    }
+  }
+  const rootToCluster = new Map<number, number>();
+  let nextClusterId = startingClusterId;
+  unassigned.forEach(({ observation }, index) => {
+    const root = find(index);
+    if (!rootToCluster.has(root)) {
+      rootToCluster.set(root, nextClusterId);
+      nextClusterId += 1;
+    }
+    observation.cluster = rootToCluster.get(root) as number;
+  });
+  return nextClusterId;
+}

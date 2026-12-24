@@ -5,6 +5,8 @@ import type { InferenceSession, Tensor as OrtTensor } from 'onnxruntime-react-na
 import jpeg from 'jpeg-js';
 import { sha256File } from 'quacksort-file-hash';
 import type { ApiPhoto } from './api';
+import type { LocalSortState } from './sortTypes';
+import { assignStableClusters } from './clustering';
 
 const MODEL_URL =
   'https://github.com/deepinsight/insightface/releases/download/model-zoo/buffalo_l.zip';
@@ -15,7 +17,7 @@ const MODEL_NAMES = ['det_10g.onnx', 'w600k_r50.onnx', '2d106det.onnx'] as const
 const MODEL_METADATA_NAMES = ['MODEL.LICENSE', 'manifest.json'] as const;
 const MODEL_DIRECTORY = new Directory(Paths.document, 'quacksort-models', 'buffalo_l');
 const MODEL_STATUS_FILE = new File(MODEL_DIRECTORY, 'ready.json');
-const CLUSTER_THRESHOLD = 0.55;
+const MODEL_VERSION = 'buffalo_l@model-zoo-2026-09-03';
 
 type RawImage = {
   rgba: Uint8Array;
@@ -304,48 +306,25 @@ async function recognizeFace(
   return norm ? values.map((value) => value / norm) : values;
 }
 
-function cosine(left: number[], right: number[]): number {
-  let dot = 0;
-  let leftNorm = 0;
-  let rightNorm = 0;
-  for (let index = 0; index < left.length; index += 1) {
-    dot += left[index] * right[index];
-    leftNorm += left[index] * left[index];
-    rightNorm += right[index] * right[index];
-  }
-  return dot / Math.sqrt(leftNorm * rightNorm);
-}
-
-function clusterFaces(observations: FaceObservation[]): void {
-  const parent = observations.map((_, index) => index);
-  const find = (value: number): number => {
-    let current = value;
-    while (parent[current] !== current) current = parent[current];
-    while (parent[value] !== value) {
-      const next = parent[value];
-      parent[value] = current;
-      value = next;
-    }
-    return current;
-  };
-  const union = (left: number, right: number) => {
-    const leftRoot = find(left);
-    const rightRoot = find(right);
-    if (leftRoot !== rightRoot) parent[rightRoot] = leftRoot;
-  };
-  for (let left = 0; left < observations.length; left += 1) {
-    for (let right = left + 1; right < observations.length; right += 1) {
-      if (cosine(observations[left].embedding, observations[right].embedding) >= CLUSTER_THRESHOLD) {
-        union(left, right);
-      }
-    }
-  }
-  const rootToCluster = new Map<number, number>();
-  observations.forEach((observation, index) => {
-    const root = find(index);
-    if (!rootToCluster.has(root)) rootToCluster.set(root, rootToCluster.size);
-    observation.cluster = rootToCluster.get(root) || 0;
+export function recalculateLocalCentroids(
+  facesByPhoto: LocalSortState['facesByPhoto'],
+): Record<string, number[]> {
+  const groups = new Map<number, number[][]>();
+  Object.values(facesByPhoto).forEach((faces) => {
+    faces.forEach(({ embedding, cluster }) => {
+      if (!groups.has(cluster)) groups.set(cluster, []);
+      groups.get(cluster)?.push(embedding);
+    });
   });
+  return Object.fromEntries(
+    [...groups].map(([cluster, embeddings]) => {
+      const centroid = Array.from({ length: embeddings[0].length }, (_, dimension) =>
+        embeddings.reduce((sum, embedding) => sum + embedding[dimension], 0) / embeddings.length,
+      );
+      const norm = Math.sqrt(centroid.reduce((sum, value) => sum + value * value, 0));
+      return [String(cluster), centroid.map((value) => value / norm)];
+    }),
+  );
 }
 
 function qualityScore(image: RawImage, faces: FaceDetection[]): number {
@@ -446,7 +425,7 @@ export async function downloadSortingResources(
       metadata: [...copiedMetadata],
       installedAt: new Date().toISOString(),
       sha256: MODEL_ZIP_SHA256,
-      modelVersion: 'buffalo_l@model-zoo-2026-09-03',
+      modelVersion: MODEL_VERSION,
     }),
   );
   extraction.delete();
@@ -456,11 +435,20 @@ export async function downloadSortingResources(
 
 export async function sortPhotosOnDevice(
   photos: ApiPhoto[],
+  previousState: LocalSortState,
   onProgress: (percent: number, message: string) => void,
-): Promise<ApiPhoto[]> {
+): Promise<{ photos: ApiPhoto[]; sortState: LocalSortState }> {
   if (!sortingResourcesReady()) throw new Error('Download the sorting model first.');
-  const pending = photos.filter((photo) => photo.id.startsWith('device-') && photo.status !== 'done');
-  if (!pending.length) throw new Error('Add new device photos before sorting.');
+  const needsFreshEmbeddings = previousState.modelVersion !== MODEL_VERSION;
+  const pending = photos.filter(
+    (photo) =>
+      photo.id.startsWith('device-') &&
+      (photo.status !== 'done' || needsFreshEmbeddings),
+  );
+  if (!pending.length) {
+    onProgress(100, 'Everything is already sorted');
+    return { photos, sortState: previousState };
+  }
   const [detector, recognition] = await loadSessions();
   const observations: FaceObservation[] = [];
   const results = new Map<string, ApiPhoto>();
@@ -506,7 +494,24 @@ export async function sortPhotosOnDevice(
     completed += 1;
     onProgress(Math.round((completed / pending.length) * 80), 'Faces analyzed');
   }
-  clusterFaces(observations);
+  const nextClusterId = assignStableClusters(
+    observations,
+    previousState.modelVersion === MODEL_VERSION ? previousState.centroids : {},
+    previousState.modelVersion === MODEL_VERSION ? previousState.nextClusterId : 0,
+  );
+  const retainedFaces =
+    previousState.modelVersion === MODEL_VERSION
+      ? Object.fromEntries(
+          Object.entries(previousState.facesByPhoto).filter(([photoId]) =>
+            photos.some(
+              (photo) =>
+                photo.id === photoId &&
+                photo.status === 'done' &&
+                photo.id.startsWith('device-'),
+            ),
+          ),
+        )
+      : {};
   for (const photoId of results.keys()) {
     if (results.get(photoId)?.status === 'failed') continue;
     const photoObservations = observations.filter((item) => item.photoId === photoId);
@@ -516,7 +521,19 @@ export async function sortPhotosOnDevice(
       person_ids: personIds,
       status: 'done',
     });
+    retainedFaces[photoId] = photoObservations.map((item) => ({
+      embedding: item.embedding,
+      cluster: item.cluster,
+    }));
   }
   onProgress(92, 'Building personal galleries');
-  return photos.map((photo) => results.get(photo.id) || photo);
+  return {
+    photos: photos.map((photo) => results.get(photo.id) || photo),
+    sortState: {
+      modelVersion: MODEL_VERSION,
+      facesByPhoto: retainedFaces,
+      centroids: recalculateLocalCentroids(retainedFaces),
+      nextClusterId,
+    },
+  };
 }

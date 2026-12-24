@@ -19,7 +19,7 @@
 
 ### 1. Verify downloaded model integrity
 
-Status: implementation complete; Pixel corruption/retry validation pending
+Status: code complete; Pixel corruption/retry validation pending
 
 - Verify the `buffalo_l.zip` SHA-256 against:
   `80ffe37d8a5940d59a7384c201a2a38d4741f2f3c51eef46ebb28218a7b0ca2f`
@@ -34,7 +34,7 @@ Acceptance:
 
 ### 2. Persist stable face embeddings and clusters
 
-Status: pending
+Status: code complete; Pixel incremental/rerun validation pending
 
 - Persist face embeddings per photo.
 - Store the stable model identity with each embedding.
@@ -63,7 +63,7 @@ Acceptance:
 
 ### 4. Verify APK integrity before installation
 
-Status: implementation complete; Pixel valid/tampered APK validation pending
+Status: code complete; Pixel valid/tampered APK validation pending
 
 - Verify the GitHub Release APK digest after download.
 - Abort before Android installer launch if the digest mismatches.

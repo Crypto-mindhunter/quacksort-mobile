@@ -75,9 +75,11 @@ import { checkForAppUpdate, downloadAndInstallAppUpdate } from './src/updates';
 import { loadLocalLibrary, removeStoredPhoto, saveLocalLibrary, storePickerPhoto } from './src/localLibrary';
 import {
   downloadSortingResources,
+  recalculateLocalCentroids,
   sortPhotosOnDevice,
   sortingResourcesReady,
 } from './src/sortingEngine';
+import { emptyLocalSortState, type LocalSortState } from './src/sortTypes';
 import {
   absoluteApiUrl,
   createEvent as createBackendEvent,
@@ -577,6 +579,7 @@ function SortScreen({
   onNotify,
   onDevicePhotosSelected,
   onLocalPhotosSorted,
+  localSortState,
 }: {
   eventId: string | null;
   eventPhotoCount: number;
@@ -586,7 +589,8 @@ function SortScreen({
   onRefresh: () => void;
   onNotify: (message: string) => void;
   onDevicePhotosSelected: (assets: ImagePicker.ImagePickerAsset[]) => Promise<number>;
-  onLocalPhotosSorted: (photos: ApiPhoto[]) => void;
+  onLocalPhotosSorted: (photos: ApiPhoto[], sortState: LocalSortState) => void;
+  localSortState: LocalSortState;
 }) {
   const [progress, setProgress] = useState(0);
   const [running, setRunning] = useState(false);
@@ -720,10 +724,10 @@ function SortScreen({
       setRunning(true);
       setProgress(0);
       try {
-        const sorted = await sortPhotosOnDevice(backendPhotos || [], (percent) => {
+        const result = await sortPhotosOnDevice(backendPhotos || [], localSortState, (percent) => {
           setProgress(percent);
         });
-        onLocalPhotosSorted(sorted);
+        onLocalPhotosSorted(result.photos, result.sortState);
         setProgress(100);
         setError('');
         onNotify('On-device face sorting complete');
@@ -2106,6 +2110,7 @@ function QuackSortApp() {
   const [localAlbums, setLocalAlbums] = useState<ApiAlbum[]>([]);
   const [backendPhotos, setBackendPhotos] = useState<ApiPhoto[] | null>([]);
   const [localPeople, setLocalPeople] = useState<Person[]>([]);
+  const [localSortState, setLocalSortState] = useState<LocalSortState>(emptyLocalSortState());
   const [devicePhotos, setDevicePhotos] = useState<ApiPhoto[]>([]);
   const devicePhotosRef = useRef<ApiPhoto[]>([]);
   const [libraryReady, setLibraryReady] = useState(false);
@@ -2145,6 +2150,7 @@ function QuackSortApp() {
         ]);
         setLocalAlbums(stored.albums);
         setLocalPeople(stored.people);
+        setLocalSortState(stored.sortState);
       })
       .catch((error) => {
         if (!cancelled) {
@@ -2171,11 +2177,12 @@ function QuackSortApp() {
       favoritePhotoIds,
       albums: localAlbums,
       people: localPeople,
+      sortState: localSortState,
     }).catch((error) => {
       console.error('Could not save local gallery', error);
       setToast('Could not save gallery changes on this device');
     });
-  }, [devicePhotos, favoritePhotoIds, libraryReady, localAlbums, localPeople]);
+  }, [devicePhotos, favoritePhotoIds, libraryReady, localAlbums, localPeople, localSortState]);
 
   const changeScreen = (next: Screen) => {
     if (next === screen) return;
@@ -2319,6 +2326,15 @@ function QuackSortApp() {
       await removeStoredPhoto(photo);
       setDevicePhotos((current) => current.filter((item) => item.id !== photo.id));
       setFavoritePhotoIds((current) => current.filter((id) => id !== photo.id));
+      setLocalSortState((current) => {
+        const facesByPhoto = { ...current.facesByPhoto };
+        delete facesByPhoto[photo.id];
+        return {
+          ...current,
+          facesByPhoto,
+          centroids: recalculateLocalCentroids(facesByPhoto),
+        };
+      });
       setLocalAlbums((current) =>
         current.map((album) => ({
           ...album,
@@ -2332,9 +2348,10 @@ function QuackSortApp() {
     [showSuccess],
   );
 
-  const applyLocalSortResults = useCallback((sorted: ApiPhoto[]) => {
+  const applyLocalSortResults = useCallback((sorted: ApiPhoto[], sortState: LocalSortState) => {
     const sortedDevicePhotos = sorted.filter((photo) => photo.id.startsWith('device-'));
     setDevicePhotos(sortedDevicePhotos);
+    setLocalSortState(sortState);
     const clusterIds = [
       ...new Set(
         sortedDevicePhotos
@@ -2390,6 +2407,19 @@ function QuackSortApp() {
           };
         }),
       );
+      setLocalSortState((current) => {
+        const facesByPhoto = Object.fromEntries(
+          Object.entries(current.facesByPhoto).map(([photoId, faces]) => [
+            photoId,
+            faces.filter((face) => face.cluster !== clusterId),
+          ]),
+        );
+        return {
+          ...current,
+          facesByPhoto,
+          centroids: recalculateLocalCentroids(facesByPhoto),
+        };
+      });
     }
     setSelectedPerson(null);
     setSheet(null);
@@ -2657,6 +2687,7 @@ function QuackSortApp() {
               onNotify={showSuccess}
               onDevicePhotosSelected={addDevicePhotos}
               onLocalPhotosSorted={applyLocalSortResults}
+              localSortState={localSortState}
             />
           ) : null}
           {screen === 'people' ? (
