@@ -345,19 +345,36 @@ function HomeScreen({
   backendEvent,
   backendPhotos,
   backendPeople,
-  onOpenGallery,
   onOpenPhoto,
   onImportPhotos,
 }: {
   backendEvent: ApiEvent | null;
   backendPhotos: ApiPhoto[] | null;
   backendPeople: Person[] | null;
-  onOpenGallery: () => void;
   onOpenPhoto: (photo: ApiPhoto) => void;
   onImportPhotos: () => void;
 }) {
-  const heroPhoto = backendPhotos?.[0];
   const libraryPhotos = backendPhotos || [];
+  const duckFloat = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const animation = Animated.loop(
+      Animated.sequence([
+        Animated.timing(duckFloat, {
+          toValue: -7,
+          duration: 950,
+          useNativeDriver: nativeAnimations,
+        }),
+        Animated.timing(duckFloat, {
+          toValue: 0,
+          duration: 950,
+          useNativeDriver: nativeAnimations,
+        }),
+      ]),
+    );
+    animation.start();
+    return () => animation.stop();
+  }, [duckFloat]);
 
   return (
     <ScrollView
@@ -395,47 +412,37 @@ function HomeScreen({
         </View>
       ) : null}
 
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Add photos from this device"
-        onPress={onImportPhotos}
-        style={({ pressed }) => [styles.homeImportButton, pressed && styles.pressed]}
-      >
-        <View style={styles.homeImportIcon}>
-          <ImagePlus size={20} color={colors.tealDark} />
-        </View>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.homeImportTitle}>Add photos from this device</Text>
-          <Text style={styles.homeImportText}>Private, local, and shown only in this app</Text>
-        </View>
-        <ChevronRight size={18} color={colors.muted} />
-      </Pressable>
-
-      <View style={styles.heroCard}>
-        {heroPhoto ? (
-          <SmartImage
-            source={heroPhoto.local_thumbnail ?? { uri: absoluteApiUrl(heroPhoto.thumbnail_url) }}
-            style={styles.homeHeroImage}
-            resizeMode="cover"
-          />
-        ) : (
-          <PhotoMosaic />
-        )}
-        <LinearGradient
-          colors={['rgba(18,48,58,0)', 'rgba(18,48,58,.16)', 'rgba(18,48,58,.96)']}
-          locations={[0, 0.28, 0.68]}
-          style={styles.heroGradientOverlay}
-        />
-        <View style={styles.heroContent}>
-          <Text style={styles.heroKicker}>YOUR EVENT, SORTED.</Text>
-          <Text style={styles.heroTitle}>
-            {heroPhoto ? 'Your best moments, all in one place.' : 'Every face, found. Every memory, yours.'}
+      <LinearGradient colors={['#FFF9DF', '#FFFFFF']} style={styles.homeImportHero}>
+        <View style={styles.homeImportCopy}>
+          <Text style={styles.homeImportKicker}>LET’S FILL YOUR GALLERY</Text>
+          <Text style={styles.homeImportHeroTitle}>Your memories. Right here.</Text>
+          <Text style={styles.homeImportHeroText}>
+            Choose photos from this phone and keep every moment private on-device.
           </Text>
-          <Button icon={Images} onPress={onOpenGallery}>
-            Browse library
+          <Button icon={ImagePlus} onPress={onImportPhotos}>
+            Add device photos
           </Button>
         </View>
-      </View>
+        <View style={styles.homeImportArt}>
+          <View style={styles.homeImportSparkle}>
+            <Sparkles size={15} color={colors.yellow} />
+          </View>
+          <Animated.View
+            style={[
+              styles.homeImportDuckWrap,
+              { transform: [{ translateY: duckFloat }, { rotate: '-5deg' }] },
+            ]}
+          >
+            <Image source={brandDuck} style={styles.homeImportDuck} resizeMode="contain" />
+          </Animated.View>
+          <View style={styles.homeImportPhotoCardOne}>
+            <Images size={22} color={colors.teal} />
+          </View>
+          <View style={styles.homeImportPhotoCardTwo}>
+            <ImagePlus size={19} color={colors.yellow} />
+          </View>
+        </View>
+      </LinearGradient>
 
       {libraryPhotos.length ? (
         <>
@@ -2204,7 +2211,6 @@ function QuackSortApp() {
               backendEvent={backendEvent}
               backendPhotos={visiblePhotos}
               backendPeople={backendPeople}
-              onOpenGallery={() => void openGallery()}
               onOpenPhoto={openPhoto}
               onImportPhotos={() => void importDevicePhotos()}
             />
@@ -2591,14 +2597,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  heroCard: {
-    minHeight: 292,
-    borderRadius: 25,
-    overflow: 'hidden',
-    backgroundColor: colors.ink,
-    borderWidth: 1,
-    borderColor: colors.line,
-  },
   homeSortSummary: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2610,36 +2608,92 @@ const styles = StyleSheet.create({
     borderColor: colors.line,
     backgroundColor: colors.white,
   },
-  homeImportButton: {
-    minHeight: 58,
+  homeImportHero: {
+    minHeight: 216,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 11,
-    marginBottom: 14,
-    paddingHorizontal: 13,
-    paddingVertical: 10,
-    borderRadius: 18,
+    gap: 8,
+    padding: 18,
+    borderRadius: 25,
+    borderWidth: 1,
+    borderColor: colors.line,
+    overflow: 'hidden',
+  },
+  homeImportCopy: {
+    flex: 1.25,
+  },
+  homeImportKicker: {
+    color: colors.teal,
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 0.8,
+    marginBottom: 6,
+  },
+  homeImportHeroTitle: {
+    color: colors.ink,
+    fontSize: 25,
+    lineHeight: 28,
+    fontWeight: '900',
+    letterSpacing: -0.6,
+  },
+  homeImportHeroText: {
+    color: colors.muted,
+    fontSize: 11,
+    lineHeight: 16,
+    marginTop: 7,
+    marginBottom: 13,
+  },
+  homeImportArt: {
+    flex: 0.75,
+    alignItems: 'center',
+    justifyContent: 'center',
+    minWidth: 105,
+  },
+  homeImportDuckWrap: {
+    width: 84,
+    height: 84,
+    borderRadius: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.yellow,
+    borderWidth: 1.5,
+    borderColor: colors.ink,
+    zIndex: 2,
+  },
+  homeImportDuck: {
+    width: 68,
+    height: 68,
+  },
+  homeImportSparkle: {
+    position: 'absolute',
+    top: 0,
+    right: 8,
+  },
+  homeImportPhotoCardOne: {
+    position: 'absolute',
+    width: 48,
+    height: 54,
+    borderRadius: 13,
+    left: 0,
+    bottom: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
     backgroundColor: colors.white,
     borderWidth: 1,
     borderColor: colors.line,
+    transform: [{ rotate: '-11deg' }],
   },
-  homeImportIcon: {
-    width: 38,
-    height: 38,
+  homeImportPhotoCardTwo: {
+    position: 'absolute',
+    width: 43,
+    height: 49,
     borderRadius: 13,
+    right: 0,
+    bottom: 2,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.yellowSoft,
-  },
-  homeImportTitle: {
-    color: colors.ink,
-    fontSize: 13,
-    fontWeight: '900',
-  },
-  homeImportText: {
-    color: colors.muted,
-    fontSize: 10,
-    marginTop: 2,
+    backgroundColor: colors.ink,
+    transform: [{ rotate: '10deg' }],
   },
   homeSortIcon: {
     width: 38,
@@ -2666,20 +2720,6 @@ const styles = StyleSheet.create({
     fontSize: 10,
     marginTop: 2,
   },
-  homeHeroImage: {
-    width: '100%',
-    height: '100%',
-  },
-  heroGradientOverlay: {
-    position: 'absolute',
-    inset: 0,
-  },
-  heroContent: {
-    position: 'absolute',
-    left: 18,
-    right: 18,
-    bottom: 18,
-  },
   privacyPill: {
     alignSelf: 'flex-start',
     flexDirection: 'row',
@@ -2695,22 +2735,6 @@ const styles = StyleSheet.create({
     color: colors.tealDark,
     fontSize: 11,
     fontWeight: '800',
-  },
-  heroKicker: {
-    color: colors.yellowSoft,
-    fontSize: 10,
-    fontWeight: '900',
-    letterSpacing: 1.25,
-    marginBottom: 7,
-  },
-  heroTitle: {
-    color: colors.white,
-    maxWidth: 330,
-    fontSize: 29,
-    lineHeight: 31,
-    fontWeight: '900',
-    letterSpacing: -0.8,
-    marginBottom: 17,
   },
   statsCard: {
     marginTop: 14,
