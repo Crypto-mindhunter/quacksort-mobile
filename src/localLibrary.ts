@@ -14,10 +14,15 @@ type LocalLibraryState = {
   albums: ApiAlbum[];
   people: Person[];
   sortState: LocalSortState;
+  profile: { name: string; avatarUri?: string };
 };
 
+function defaultProfile() {
+  return { name: 'My gallery' };
+}
+
 function readNativeState(): LocalLibraryState {
-  if (!manifestFile?.exists) return { photos: [], favoritePhotoIds: [], albums: [], people: [], sortState: emptyLocalSortState() };
+  if (!manifestFile?.exists) return { photos: [], favoritePhotoIds: [], albums: [], people: [], sortState: emptyLocalSortState(), profile: defaultProfile() };
   const state = JSON.parse(manifestFile.textSync()) as Partial<LocalLibraryState>;
   return {
     photos: state.photos || [],
@@ -25,13 +30,14 @@ function readNativeState(): LocalLibraryState {
     albums: state.albums || [],
     people: state.people || [],
     sortState: state.sortState || emptyLocalSortState(),
+    profile: state.profile || defaultProfile(),
   };
 }
 
 export async function loadLocalLibrary(): Promise<LocalLibraryState> {
   if (Platform.OS === 'web') {
     const saved = globalThis.localStorage?.getItem(LIBRARY_KEY);
-    if (!saved) return { photos: [], favoritePhotoIds: [], albums: [], people: [], sortState: emptyLocalSortState() };
+    if (!saved) return { photos: [], favoritePhotoIds: [], albums: [], people: [], sortState: emptyLocalSortState(), profile: defaultProfile() };
     const state = JSON.parse(saved) as Partial<LocalLibraryState>;
     return {
       photos: state.photos || [],
@@ -39,6 +45,7 @@ export async function loadLocalLibrary(): Promise<LocalLibraryState> {
       albums: state.albums || [],
       people: state.people || [],
       sortState: state.sortState || emptyLocalSortState(),
+      profile: state.profile || defaultProfile(),
     };
   }
   return readNativeState();
@@ -109,4 +116,12 @@ export async function removeStoredPhoto(photo: ApiPhoto): Promise<void> {
       if (entry instanceof File && entry.name.startsWith(`${photo.id}-`)) entry.delete();
     }
   }
+}
+
+export async function storeAvatarPhoto(uri: string, targetName: string): Promise<string> {
+  if (Platform.OS === 'web') return uri;
+  libraryDirectory?.create({ idempotent: true, intermediates: true });
+  const target = new File(libraryDirectory!, `${targetName}.jpg`);
+  await new File(uri).copy(target, { overwrite: true });
+  return target.uri;
 }

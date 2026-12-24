@@ -51,7 +51,7 @@ Acceptance:
 
 ### 3. Benchmark real Android sorting
 
-Status: pending
+Status: pending; requires real Pixel measurements
 
 - Test 1, 10, and 28 photos on Pixel 10.
 - Record startup, download, extraction, inference, clustering, and peak-memory behavior.
@@ -79,7 +79,7 @@ Acceptance:
 
 ### 5. Editable profile
 
-Status: pending
+Status: code complete; Pixel persistence/photo validation pending
 
 - User-editable display name.
 - Profile photo selection and removal.
@@ -93,7 +93,7 @@ Acceptance:
 
 ### 6. Implement or hide prototype-only actions
 
-Status: pending
+Status: code complete; prototype actions removed from offline flow; real implementations deferred
 
 Current prototype actions:
 

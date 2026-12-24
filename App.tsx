@@ -72,7 +72,13 @@ import { colors } from './src/theme';
 import { SmartImage } from './src/ui/SmartImage';
 import packageInfo from './package.json';
 import { checkForAppUpdate, downloadAndInstallAppUpdate } from './src/updates';
-import { loadLocalLibrary, removeStoredPhoto, saveLocalLibrary, storePickerPhoto } from './src/localLibrary';
+import {
+  loadLocalLibrary,
+  removeStoredPhoto,
+  saveLocalLibrary,
+  storeAvatarPhoto,
+  storePickerPhoto,
+} from './src/localLibrary';
 import {
   downloadSortingResources,
   localClusterConfidence,
@@ -119,6 +125,7 @@ type Sheet =
   | 'notifications'
   | 'createAlbum'
   | 'share'
+  | 'profile'
   | null;
 
 const { width: windowWidth } = Dimensions.get('window');
@@ -295,6 +302,7 @@ function AppHeader({
   onNotifications,
   onBrand,
   onEvent,
+  profile,
 }: {
   screen: Screen;
   onBack: () => void;
@@ -303,6 +311,7 @@ function AppHeader({
   onNotifications: () => void;
   onBrand: () => void;
   onEvent: () => void;
+  profile: { name: string; avatarUri?: string };
 }) {
   if (screen !== 'home') {
     const title = screen === 'sort' ? 'Smart sort' : screen[0].toUpperCase() + screen.slice(1);
@@ -345,7 +354,18 @@ function AppHeader({
           onPress={onProfile}
           style={({ pressed }) => [styles.profileButton, pressed && styles.pressed]}
         >
-          <Text style={styles.profileText}>ME</Text>
+          {profile.avatarUri ? (
+            <Image source={{ uri: profile.avatarUri }} style={styles.profileImage} resizeMode="cover" />
+          ) : (
+            <Text style={styles.profileText}>
+              {profile.name
+                .split(' ')
+                .map((part) => part[0])
+                .join('')
+                .slice(0, 2)
+                .toUpperCase() || 'ME'}
+            </Text>
+          )}
         </Pressable>
       </View>
     </View>
@@ -987,7 +1007,7 @@ function PeopleScreen({
         <View style={styles.emptyState}>
           <Search size={28} color={colors.muted} />
           <Text style={styles.emptyTitle}>No person found</Text>
-          <Text style={styles.emptyText}>Try a different name or enroll someone new.</Text>
+          <Text style={styles.emptyText}>Import and sort photos to discover recurring people.</Text>
         </View>
       ) : null}
     </ScrollView>
@@ -995,14 +1015,12 @@ function PeopleScreen({
 }
 
 function AlbumsScreen({
-  onShare,
   onCreate,
   backendAlbums,
   backendEvent,
   backendPhotos,
   onOpenGallery,
 }: {
-  onShare: () => void;
   onCreate: () => void;
   backendAlbums: ApiAlbum[] | null;
   backendEvent: ApiEvent | null;
@@ -1144,16 +1162,6 @@ function AlbumsScreen({
           </Pressable>
         ))}
       </View>
-      <View style={styles.shareBanner}>
-        <View style={styles.shareBannerIcon}>
-          <Share2 size={21} color={colors.teal} />
-        </View>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.shareBannerTitle}>Share the right photos</Text>
-          <Text style={styles.shareBannerText}>Send personal galleries securely with one link.</Text>
-        </View>
-        <IconButton icon={ChevronRight} label="Open sharing" onPress={onShare} />
-      </View>
     </ScrollView>
   );
 }
@@ -1161,9 +1169,11 @@ function AlbumsScreen({
 function MoreScreen({
   openSheet,
   openScreen,
+  profile,
 }: {
   openSheet: (sheet: Sheet) => void;
   openScreen: (screen: Screen) => void;
+  profile: { name: string; avatarUri?: string };
 }) {
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateProgress, setUpdateProgress] = useState<number | null>(null);
@@ -1234,12 +1244,6 @@ function MoreScreen({
       action: () => void checkForUpdates(),
     },
     {
-      title: 'Enrollments',
-      subtitle: 'Add a name and selfie',
-      icon: UserPlus,
-      action: () => openSheet('enroll'),
-    },
-    {
       title: 'Connections',
       subtitle: 'See who appears together',
       icon: HeartHandshake,
@@ -1251,26 +1255,38 @@ function MoreScreen({
       icon: GalleryHorizontalEnd,
       action: () => openSheet('groups'),
     },
-    {
-      title: 'Receive photos',
-      subtitle: 'Connect with an event code',
-      icon: QrCode,
-      action: () => openSheet('join'),
-    },
   ];
 
   return (
     <ScrollView contentContainerStyle={styles.screenContent} showsVerticalScrollIndicator={false}>
-      <View style={styles.profileHero}>
-        <Avatar person={{ initials: 'ME', color: '#1F6F78' }} size={64} />
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Edit profile"
+        onPress={() => openSheet('profile')}
+        style={({ pressed }) => [styles.profileHero, pressed && styles.pressed]}
+      >
+        <Avatar
+          person={{
+            initials:
+              profile.name
+                .split(' ')
+                .map((part) => part[0])
+                .join('')
+                .slice(0, 2)
+                .toUpperCase() || 'ME',
+            color: '#1F6F78',
+            avatarUrl: profile.avatarUri,
+          }}
+          size={64}
+        />
         <View style={{ flex: 1 }}>
-          <Text style={styles.profileName}>My gallery</Text>
-          <Text style={styles.profileMeta}>Private on this device</Text>
+          <Text style={styles.profileName}>{profile.name}</Text>
+          <Text style={styles.profileMeta}>Edit name and profile photo</Text>
         </View>
         <Settings2 size={21} color={colors.muted} />
-      </View>
+      </Pressable>
 
-      <SectionTitle title="Event tools" />
+      <SectionTitle title="Your tools" />
       <View style={styles.toolList}>
         {tools.map(({ title, subtitle, icon: Icon, action }, index) => (
           <Pressable
@@ -1298,16 +1314,6 @@ function MoreScreen({
         ))}
       </View>
 
-      <LinearGradient colors={['#12303A', '#1F6F78']} style={styles.syncCard}>
-        <View style={styles.syncIcon}>
-          <Link2 size={22} color={colors.yellow} />
-        </View>
-        <Text style={styles.syncCardTitle}>Desktop sync ready</Text>
-        <Text style={styles.syncCardText}>
-          Use the event code from QuackSort Desktop. Photos, people, albums, and changes
-          remain synchronized.
-        </Text>
-      </LinearGradient>
     </ScrollView>
   );
 }
@@ -1523,7 +1529,10 @@ function AppSheet({
   onDeletePhoto,
   onRenamePerson,
   onDeletePerson,
+  onUpdatePersonAvatar,
   availablePeople,
+  profile,
+  onSaveProfile,
 }: {
   sheet: Sheet;
   person: Person | null;
@@ -1543,7 +1552,10 @@ function AppSheet({
   onDeletePhoto: (photo: ApiPhoto) => Promise<void>;
   onRenamePerson: (person: Person, name: string) => void;
   onDeletePerson: (person: Person) => void;
+  onUpdatePersonAvatar: (person: Person) => Promise<void>;
   availablePeople: Person[];
+  profile: { name: string; avatarUri?: string };
+  onSaveProfile: (name: string, avatarUri?: string) => void;
 }) {
   const [eventName, setEventName] = useState('');
   const [eventDate, setEventDate] = useState('');
@@ -1553,6 +1565,7 @@ function AppSheet({
   const [submitting, setSubmitting] = useState(false);
   const [selectedGalleryPhoto, setSelectedGalleryPhoto] = useState<ApiPhoto | null>(null);
   const [personName, setPersonName] = useState('');
+  const [profileName, setProfileName] = useState(profile.name);
 
   useEffect(() => {
     if (sheet !== 'gallery') {
@@ -1565,6 +1578,10 @@ function AppSheet({
   useEffect(() => {
     setPersonName(person?.name || '');
   }, [person?.id]);
+
+  useEffect(() => {
+    setProfileName(profile.name);
+  }, [profile.name, sheet]);
 
   if (!sheet) return null;
 
@@ -1784,8 +1801,18 @@ function AppSheet({
           Save name
         </Button>
         <View style={{ height: 10 }} />
-        <Button icon={Send} onPress={() => onOpen('share')}>
-          Share this gallery
+        <Button
+          variant="secondary"
+          icon={Images}
+          onPress={() => {
+            void onUpdatePersonAvatar(person);
+          }}
+        >
+          {person.avatarUrl ? 'Change person photo' : 'Choose person photo'}
+        </Button>
+        <View style={{ height: 10 }} />
+        <Button icon={ShieldCheck} onPress={() => onOpen('share')}>
+          Offline sharing options
         </Button>
         <View style={{ height: 10 }} />
         <Button
@@ -2049,42 +2076,87 @@ function AppSheet({
   }
 
   if (sheet === 'share') {
-    title = 'Share securely';
-    subtitle = 'Choose who gets access. QuackSort shares only this selection.';
+    title = 'Sharing not available offline';
+    subtitle = 'Private links and uploads are intentionally disabled in local mode.';
     content = (
       <View>
-        <View style={styles.sharePersonBanner}>
-          <View style={styles.shareLock}>
-            <ShieldCheck size={24} color={colors.teal} />
-          </View>
-          <View>
-            <Text style={styles.sharePersonTitle}>Selected photos</Text>
-            <Text style={styles.sharePersonMeta}>Private on-device selection</Text>
-          </View>
+        <View style={styles.emptyState}>
+          <LockKeyhole size={30} color={colors.teal} />
+          <Text style={styles.emptyTitle}>Your photos stay on this device</Text>
+          <Text style={[styles.emptyText, { textAlign: 'center' }]}>
+            Cloud links and ZIP export will appear only after a real local/offline export path is implemented.
+          </Text>
         </View>
-        <Pressable style={styles.optionRow}>
-          <View style={styles.optionIcon}>
-            <Link2 size={19} color={colors.teal} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.optionTitle}>Copy private link</Text>
-            <Text style={styles.optionText}>Anyone with the link</Text>
-          </View>
-          <Check size={18} color={colors.teal} />
-        </Pressable>
-        <Pressable style={styles.optionRow}>
-          <View style={styles.optionIcon}>
-            <Archive size={19} color={colors.teal} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.optionTitle}>Export as ZIP</Text>
-            <Text style={styles.optionText}>Save a copy to this device</Text>
-          </View>
-          <ChevronRight size={18} color={colors.muted} />
-        </Pressable>
-        <Button icon={Send} onPress={() => submit('Private link copied')}>
-          Share now
+        <Button variant="secondary" onPress={onClose}>
+          Got it
         </Button>
+      </View>
+    );
+  }
+
+  if (sheet === 'profile') {
+    title = 'Your profile';
+    subtitle = 'This name and photo are stored only on this device.';
+    content = (
+      <View>
+        <View style={styles.profileEditAvatar}>
+          <Avatar
+            person={{
+              initials:
+                profileName
+                  .split(' ')
+                  .map((part) => part[0])
+                  .join('')
+                  .slice(0, 2)
+                  .toUpperCase() || 'ME',
+              color: '#1F6F78',
+              avatarUrl: profile.avatarUri,
+            }}
+            size={92}
+          />
+        </View>
+        <Field
+          label="Display name"
+          placeholder="Your name"
+          value={profileName}
+          onChangeText={setProfileName}
+        />
+        <Button
+          variant="secondary"
+          icon={Images}
+          onPress={async () => {
+            const picked = await ImagePicker.launchImageLibraryAsync({
+              mediaTypes: ['images'],
+              allowsMultipleSelection: false,
+              quality: 0.9,
+            });
+            if (picked.canceled) return;
+            const avatarUri = await storeAvatarPhoto(picked.assets[0].uri, 'profile-avatar');
+            onSaveProfile(profileName.trim() || profile.name, avatarUri);
+          }}
+        >
+          {profile.avatarUri ? 'Change profile photo' : 'Add profile photo'}
+        </Button>
+        <View style={{ height: 10 }} />
+        <Button
+          icon={Check}
+          disabled={!profileName.trim()}
+          onPress={() => onSaveProfile(profileName.trim(), profile.avatarUri)}
+        >
+          Save profile
+        </Button>
+        {profile.avatarUri ? (
+          <>
+            <View style={{ height: 10 }} />
+            <Button
+              variant="quiet"
+              icon={X}
+              onPress={() => onSaveProfile(profileName.trim() || profile.name, undefined)}
+            >
+              Remove profile photo
+            </Button>
+          </>
+        ) : null}
       </View>
     );
   }
@@ -2112,6 +2184,9 @@ function QuackSortApp() {
   const [localAlbums, setLocalAlbums] = useState<ApiAlbum[]>([]);
   const [backendPhotos, setBackendPhotos] = useState<ApiPhoto[] | null>([]);
   const [localPeople, setLocalPeople] = useState<Person[]>([]);
+  const [profile, setProfile] = useState<{ name: string; avatarUri?: string }>({
+    name: 'My gallery',
+  });
   const [localSortState, setLocalSortState] = useState<LocalSortState>(emptyLocalSortState());
   const [devicePhotos, setDevicePhotos] = useState<ApiPhoto[]>([]);
   const devicePhotosRef = useRef<ApiPhoto[]>([]);
@@ -2156,6 +2231,7 @@ function QuackSortApp() {
         setLocalAlbums(stored.albums);
         setLocalPeople(stored.people);
         setLocalSortState(stored.sortState);
+        setProfile(stored.profile);
       })
       .catch((error) => {
         if (!cancelled) {
@@ -2183,11 +2259,20 @@ function QuackSortApp() {
       albums: localAlbums,
       people: localPeople,
       sortState: localSortState,
+      profile,
     }).catch((error) => {
       console.error('Could not save local gallery', error);
       setToast('Could not save gallery changes on this device');
     });
-  }, [devicePhotos, favoritePhotoIds, libraryReady, localAlbums, localPeople, localSortState]);
+  }, [
+    devicePhotos,
+    favoritePhotoIds,
+    libraryReady,
+    localAlbums,
+    localPeople,
+    localSortState,
+    profile,
+  ]);
 
   const changeScreen = (next: Screen) => {
     if (next === screen) return;
@@ -2437,6 +2522,35 @@ function QuackSortApp() {
     showSuccess(`${person.name} removed; photos were kept`);
   }, [showSuccess]);
 
+  const updatePersonAvatar = useCallback(
+    async (person: Person) => {
+      const picked = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsMultipleSelection: false,
+        quality: 0.9,
+      });
+      if (picked.canceled) return;
+      const avatarUrl = await storeAvatarPhoto(
+        picked.assets[0].uri,
+        `person-${person.id.replace(/[^a-zA-Z0-9_-]/g, '-')}-avatar`,
+      );
+      const update = (item: Person) =>
+        item.id === person.id ? { ...item, avatarUrl } : item;
+      setLocalPeople((current) => current.map(update));
+      setSelectedPerson((current) => (current?.id === person.id ? update(current) : current));
+      showSuccess(`${person.name} photo updated`);
+    },
+    [showSuccess],
+  );
+
+  const saveProfile = useCallback(
+    (name: string, avatarUri?: string) => {
+      setProfile({ name, avatarUri });
+      showSuccess('Profile saved on this device');
+    },
+    [showSuccess],
+  );
+
   const refreshBackend = useCallback(async () => {
     if (!serverOnline || !backendEvent) return;
     const [apiPeople, apiAlbums, apiPhotos, events] = await Promise.all([
@@ -2667,6 +2781,7 @@ function QuackSortApp() {
           onNotifications={() => setSheet('notifications')}
           onBrand={() => setSheet('privacy')}
           onEvent={() => setSheet('events')}
+          profile={profile}
         />
         <Animated.View
           style={[
@@ -2723,7 +2838,6 @@ function QuackSortApp() {
           ) : null}
           {screen === 'albums' ? (
             <AlbumsScreen
-              onShare={() => setSheet('share')}
               onCreate={() => setSheet('createAlbum')}
               backendAlbums={visibleAlbums}
               backendEvent={backendEvent}
@@ -2732,7 +2846,11 @@ function QuackSortApp() {
             />
           ) : null}
           {screen === 'more' ? (
-            <MoreScreen openSheet={setSheet} openScreen={changeScreen} />
+            <MoreScreen
+              openSheet={setSheet}
+              openScreen={changeScreen}
+              profile={profile}
+            />
           ) : null}
         </Animated.View>
         <BottomNav current={screen} onChange={changeScreen} />
@@ -2756,7 +2874,10 @@ function QuackSortApp() {
         onDeletePhoto={deleteDevicePhoto}
         onRenamePerson={renamePerson}
         onDeletePerson={deletePerson}
+        onUpdatePersonAvatar={updatePersonAvatar}
         availablePeople={visiblePeople}
+        profile={profile}
+        onSaveProfile={saveProfile}
       />
       {toast ? (
         <View style={[styles.toast, { top: insets.top + 12 }]}>
@@ -2884,6 +3005,11 @@ const styles = StyleSheet.create({
     backgroundColor: colors.teal,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  profileImage: {
+    width: '100%',
+    height: '100%',
   },
   profileText: {
     color: colors.white,
@@ -4104,6 +4230,10 @@ const styles = StyleSheet.create({
     backgroundColor: colors.white,
     borderWidth: 1,
     borderColor: colors.line,
+  },
+  profileEditAvatar: {
+    alignItems: 'center',
+    marginBottom: 18,
   },
   profileName: {
     color: colors.ink,
