@@ -124,7 +124,7 @@ Acceptance:
 
 ### 8. Album correctness
 
-Status: pending
+Status: code complete; Pixel interaction validation pending
 
 - Choose album membership.
 - Rename and delete albums.
@@ -138,7 +138,7 @@ Acceptance:
 
 ### 9. Batch photo and person controls
 
-Status: pending
+Status: photo batch code complete; person merge/split and Pixel validation pending
 
 - Multi-select photos.
 - Batch favorite, delete, and add-to-album.

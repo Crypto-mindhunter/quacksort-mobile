@@ -126,6 +126,8 @@ type Sheet =
   | 'createAlbum'
   | 'share'
   | 'profile'
+  | 'album'
+  | 'addToAlbum'
   | null;
 
 const { width: windowWidth } = Dimensions.get('window');
@@ -379,6 +381,12 @@ function HomeScreen({
   onOpenPhoto,
   onImportPhotos,
   favoritePhotoIds,
+  selectedPhotoIds,
+  onToggleSelection,
+  onClearSelection,
+  onBatchFavorite,
+  onBatchDelete,
+  onBatchAlbum,
 }: {
   backendEvent: ApiEvent | null;
   backendPhotos: ApiPhoto[] | null;
@@ -386,6 +394,12 @@ function HomeScreen({
   onOpenPhoto: (photo: ApiPhoto) => void;
   onImportPhotos: () => void;
   favoritePhotoIds: string[];
+  selectedPhotoIds: string[];
+  onToggleSelection: (photoId: string) => void;
+  onClearSelection: () => void;
+  onBatchFavorite: () => void;
+  onBatchDelete: () => void;
+  onBatchAlbum: () => void;
 }) {
   const libraryPhotos = backendPhotos || [];
   const [query, setQuery] = useState('');
@@ -484,6 +498,23 @@ function HomeScreen({
       </LinearGradient>
 
       <SectionTitle title="All photos" action={`${filteredPhotos.length} shown`} />
+      {selectedPhotoIds.length ? (
+        <View style={styles.batchToolbar}>
+          <Text style={styles.batchCount}>{selectedPhotoIds.length} selected</Text>
+          <Pressable accessibilityRole="button" onPress={onBatchFavorite}>
+            <HeartHandshake size={19} color={colors.tealDark} />
+          </Pressable>
+          <Pressable accessibilityRole="button" onPress={onBatchAlbum}>
+            <FolderHeart size={19} color={colors.tealDark} />
+          </Pressable>
+          <Pressable accessibilityRole="button" onPress={onBatchDelete}>
+            <X size={19} color="#9C3C32" />
+          </Pressable>
+          <Pressable accessibilityRole="button" onPress={onClearSelection}>
+            <Text style={styles.batchDone}>Done</Text>
+          </Pressable>
+        </View>
+      ) : null}
       <View style={styles.librarySearch}>
         <Search size={17} color={colors.muted} />
         <TextInput
@@ -535,8 +566,15 @@ function HomeScreen({
         <Reveal index={index} style={styles.homePhotoTile}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`Open ${photo.original_name}`}
-            onPress={() => onOpenPhoto(photo)}
+            accessibilityLabel={
+              selectedPhotoIds.length
+                ? `${selectedPhotoIds.includes(photo.id) ? 'Deselect' : 'Select'} ${photo.original_name}`
+                : `Open ${photo.original_name}`
+            }
+            onLongPress={() => onToggleSelection(photo.id)}
+            onPress={() =>
+              selectedPhotoIds.length ? onToggleSelection(photo.id) : onOpenPhoto(photo)
+            }
             style={({ pressed }) => [styles.homePhotoPressable, pressed && styles.pressed]}
           >
             <SmartImage
@@ -544,6 +582,11 @@ function HomeScreen({
               style={styles.homePhotoImage}
               resizeMode="cover"
             />
+              {selectedPhotoIds.includes(photo.id) ? (
+                <View style={styles.photoSelection}>
+                  <Check size={14} color={colors.white} />
+                </View>
+              ) : null}
             {favoritePhotoIds.includes(photo.id) ? (
               <View style={styles.homePhotoFavorite}>
                 <HeartHandshake size={12} color={colors.yellow} />
@@ -1020,12 +1063,14 @@ function AlbumsScreen({
   backendEvent,
   backendPhotos,
   onOpenGallery,
+  onOpenAlbumOptions,
 }: {
   onCreate: () => void;
   backendAlbums: ApiAlbum[] | null;
   backendEvent: ApiEvent | null;
   backendPhotos: ApiPhoto[] | null;
   onOpenGallery: (albumId?: string) => void;
+  onOpenAlbumOptions: (albumId: string) => void;
 }) {
   const bestPhoto = backendPhotos?.[0];
   const displayedAlbums = backendAlbums
@@ -1133,6 +1178,7 @@ function AlbumsScreen({
             accessibilityLabel={`Open ${album.name} album`}
             style={({ pressed }) => [styles.albumTile, pressed && styles.pressed]}
             onPress={() => onOpenGallery(album.id)}
+            onLongPress={() => onOpenAlbumOptions(album.id)}
           >
             <View style={styles.albumCover}>
               {'coverUrl' in album && album.coverUrl ? (
@@ -1533,6 +1579,13 @@ function AppSheet({
   availablePeople,
   profile,
   onSaveProfile,
+  selectedPhotoIds,
+  localAlbums,
+  selectedAlbum,
+  onAddSelectedToAlbum,
+  onRenameAlbum,
+  onDeleteAlbum,
+  onUpdateAlbumPhotos,
 }: {
   sheet: Sheet;
   person: Person | null;
@@ -1556,6 +1609,13 @@ function AppSheet({
   availablePeople: Person[];
   profile: { name: string; avatarUri?: string };
   onSaveProfile: (name: string, avatarUri?: string) => void;
+  selectedPhotoIds: string[];
+  localAlbums: ApiAlbum[];
+  selectedAlbum: ApiAlbum | null;
+  onAddSelectedToAlbum: (albumId: string) => void;
+  onRenameAlbum: (album: ApiAlbum, name: string) => void;
+  onDeleteAlbum: (album: ApiAlbum) => void;
+  onUpdateAlbumPhotos: (album: ApiAlbum, photoIds: string[]) => void;
 }) {
   const [eventName, setEventName] = useState('');
   const [eventDate, setEventDate] = useState('');
@@ -1566,6 +1626,8 @@ function AppSheet({
   const [selectedGalleryPhoto, setSelectedGalleryPhoto] = useState<ApiPhoto | null>(null);
   const [personName, setPersonName] = useState('');
   const [profileName, setProfileName] = useState(profile.name);
+  const [albumNameEdit, setAlbumNameEdit] = useState('');
+  const [albumPhotoIds, setAlbumPhotoIds] = useState<string[]>([]);
 
   useEffect(() => {
     if (sheet !== 'gallery') {
@@ -1582,6 +1644,11 @@ function AppSheet({
   useEffect(() => {
     setProfileName(profile.name);
   }, [profile.name, sheet]);
+
+  useEffect(() => {
+    setAlbumNameEdit(selectedAlbum?.name || '');
+    setAlbumPhotoIds(selectedAlbum?.photo_ids || []);
+  }, [selectedAlbum?.id, sheet]);
 
   if (!sheet) return null;
 
@@ -2031,7 +2098,9 @@ function AppSheet({
 
   if (sheet === 'createAlbum') {
     title = 'Create an album';
-    subtitle = 'Make a focused collection from your sorted event photos.';
+    subtitle = selectedPhotoIds.length
+      ? `Create a collection from ${selectedPhotoIds.length} selected photos.`
+      : 'Create an album from all current photos, or use multi-select on Home first.';
     content = (
       <View>
         <View style={styles.albumPreview}>
@@ -2066,10 +2135,118 @@ function AppSheet({
             } finally {
               setSubmitting(false);
             }
+
           }}
           disabled={submitting}
         >
           {submitting ? 'Creating…' : 'Create album'}
+        </Button>
+      </View>
+    );
+  }
+
+  if (sheet === 'addToAlbum') {
+    title = 'Add to album';
+    subtitle = `${selectedPhotoIds.length} selected photos`;
+    content = (
+      <View>
+        {localAlbums.length ? (
+          localAlbums.map((album) => (
+            <Pressable
+              key={album.id}
+              accessibilityRole="button"
+              onPress={() => onAddSelectedToAlbum(album.id)}
+              style={styles.optionRow}
+            >
+              <View style={styles.optionIcon}>
+                <FolderHeart size={19} color={colors.teal} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.optionTitle}>{album.name}</Text>
+                <Text style={styles.optionText}>{album.photo_count} photos</Text>
+              </View>
+              <ChevronRight size={18} color={colors.muted} />
+            </Pressable>
+          ))
+        ) : (
+          <View style={styles.emptyState}>
+            <FolderHeart size={28} color={colors.muted} />
+            <Text style={styles.emptyTitle}>No local albums yet</Text>
+            <Text style={styles.emptyText}>Create an album from these selected photos.</Text>
+          </View>
+        )}
+        <Button icon={Plus} onPress={() => onOpen('createAlbum')}>
+          Create new album
+        </Button>
+      </View>
+    );
+  }
+
+  if (sheet === 'album' && selectedAlbum) {
+    title = 'Edit album';
+    subtitle = `${albumPhotoIds.length} photos selected`;
+    content = (
+      <View>
+        <Field
+          label="Album name"
+          placeholder="Album name"
+          value={albumNameEdit}
+          onChangeText={setAlbumNameEdit}
+        />
+        <View style={styles.albumEditGrid}>
+          {galleryPhotos.map((photo) => {
+            const selected = albumPhotoIds.includes(photo.id);
+            return (
+              <Pressable
+                key={photo.id}
+                accessibilityRole="button"
+                onPress={() =>
+                  setAlbumPhotoIds((current) =>
+                    selected ? current.filter((id) => id !== photo.id) : [...current, photo.id],
+                  )
+                }
+                style={[styles.albumEditPhoto, selected && styles.albumEditPhotoSelected]}
+              >
+                <SmartImage
+                  source={photo.local_thumbnail ?? { uri: absoluteApiUrl(photo.thumbnail_url) }}
+                  style={styles.galleryImage}
+                  resizeMode="cover"
+                />
+                {selected ? (
+                  <View style={styles.photoSelection}>
+                    <Check size={14} color={colors.white} />
+                  </View>
+                ) : null}
+              </Pressable>
+            );
+          })}
+        </View>
+        <Button
+          icon={Check}
+          disabled={!albumNameEdit.trim()}
+          onPress={() => {
+            onRenameAlbum(selectedAlbum, albumNameEdit.trim());
+            onUpdateAlbumPhotos(selectedAlbum, albumPhotoIds);
+          }}
+        >
+          Save album
+        </Button>
+        <View style={{ height: 10 }} />
+        <Button
+          variant="quiet"
+          icon={X}
+          onPress={() =>
+            Alert.alert(
+              `Delete ${selectedAlbum.name}?`,
+              'The album will be removed. Photos stay in your gallery.',
+              [
+                { text: 'Cancel', style: 'cancel' },
+                { text: 'Delete album', style: 'destructive', onPress: () => onDeleteAlbum(selectedAlbum) },
+              ],
+            )
+          }
+        >
+          Delete album
         </Button>
       </View>
     );
@@ -2182,8 +2359,10 @@ function QuackSortApp() {
   const [backendPeople, setBackendPeople] = useState<Person[] | null>(null);
   const [backendAlbums, setBackendAlbums] = useState<ApiAlbum[] | null>(null);
   const [localAlbums, setLocalAlbums] = useState<ApiAlbum[]>([]);
+  const [selectedAlbumId, setSelectedAlbumId] = useState<string | null>(null);
   const [backendPhotos, setBackendPhotos] = useState<ApiPhoto[] | null>([]);
   const [localPeople, setLocalPeople] = useState<Person[]>([]);
+  const [selectedPhotoIds, setSelectedPhotoIds] = useState<string[]>([]);
   const [profile, setProfile] = useState<{ name: string; avatarUri?: string }>({
     name: 'My gallery',
   });
@@ -2204,6 +2383,10 @@ function QuackSortApp() {
   const visibleAlbums = useMemo(
     () => [...localAlbums, ...(backendAlbums || [])],
     [backendAlbums, localAlbums],
+  );
+  const selectedAlbum = useMemo(
+    () => localAlbums.find((album) => album.id === selectedAlbumId) || null,
+    [localAlbums, selectedAlbumId],
   );
   const visiblePeople = useMemo(
     () =>
@@ -2551,6 +2734,150 @@ function QuackSortApp() {
     [showSuccess],
   );
 
+  const togglePhotoSelection = useCallback((photoId: string) => {
+    setSelectedPhotoIds((current) =>
+      current.includes(photoId)
+        ? current.filter((id) => id !== photoId)
+        : [...current, photoId],
+    );
+  }, []);
+
+  const batchFavorite = useCallback(() => {
+    if (!selectedPhotoIds.length) return;
+    const shouldFavorite = selectedPhotoIds.some((id) => !favoritePhotoIds.includes(id));
+    setFavoritePhotoIds((current) => {
+      const next = new Set(current);
+      selectedPhotoIds.forEach((id) =>
+        shouldFavorite ? next.add(id) : next.delete(id),
+      );
+      return [...next];
+    });
+    setSelectedPhotoIds([]);
+    showSuccess(shouldFavorite ? 'Selected photos favorited' : 'Selected photos unfavorited');
+  }, [favoritePhotoIds, selectedPhotoIds, showSuccess]);
+
+  const batchDelete = useCallback(() => {
+    const count = selectedPhotoIds.length;
+    Alert.alert(
+      `Delete ${count} photos?`,
+      'These private copies will be removed from QuackSort. Originals stay in your phone gallery.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            const photos = devicePhotos.filter((photo) => selectedPhotoIds.includes(photo.id));
+            await Promise.all(photos.map(removeStoredPhoto));
+            setDevicePhotos((current) =>
+              current.filter((photo) => !selectedPhotoIds.includes(photo.id)),
+            );
+            setFavoritePhotoIds((current) =>
+              current.filter((id) => !selectedPhotoIds.includes(id)),
+            );
+            setLocalAlbums((current) =>
+              current.map((album) => {
+                const photoIds = album.photo_ids.filter(
+                  (id) => !selectedPhotoIds.includes(id),
+                );
+                const albumPhotos = visiblePhotos.filter((photo) =>
+                  photoIds.includes(photo.id),
+                );
+                return {
+                  ...album,
+                  photo_ids: photoIds,
+                  photo_count: photoIds.length,
+                  cover_photo_id: albumPhotos[0]?.id || null,
+                  cover_url: albumPhotos[0]?.thumbnail_url || null,
+                  photos: albumPhotos,
+                };
+              }),
+            );
+            setLocalSortState((current) => ({
+              ...current,
+              facesByPhoto: Object.fromEntries(
+                Object.entries(current.facesByPhoto).filter(
+                  ([photoId]) => !selectedPhotoIds.includes(photoId),
+                ),
+              ),
+              centroids: recalculateLocalCentroids(
+                Object.fromEntries(
+                  Object.entries(current.facesByPhoto).filter(
+                    ([photoId]) => !selectedPhotoIds.includes(photoId),
+                  ),
+                ),
+              ),
+            }));
+            setSelectedPhotoIds([]);
+            showSuccess(`${count} photos removed`);
+          },
+        },
+      ],
+    );
+  }, [devicePhotos, selectedPhotoIds, showSuccess, visiblePhotos]);
+
+  const addSelectedToAlbum = useCallback(
+    (albumId: string) => {
+      setLocalAlbums((current) =>
+        current.map((album) => {
+          if (album.id !== albumId) return album;
+          const photoIds = [...new Set([...album.photo_ids, ...selectedPhotoIds])];
+          const albumPhotos = visiblePhotos.filter((photo) => photoIds.includes(photo.id));
+          return {
+            ...album,
+            photo_ids: photoIds,
+            photo_count: photoIds.length,
+            cover_photo_id: albumPhotos[0]?.id || null,
+            cover_url: albumPhotos[0]?.thumbnail_url || null,
+            photos: albumPhotos,
+          };
+        }),
+      );
+      setSelectedPhotoIds([]);
+      showSuccess('Selected photos added to album');
+    },
+    [selectedPhotoIds, showSuccess, visiblePhotos],
+  );
+
+  const renameAlbum = useCallback(
+    (album: ApiAlbum, name: string) => {
+      setLocalAlbums((current) =>
+        current.map((item) => (item.id === album.id ? { ...item, name } : item)),
+      );
+    },
+    [],
+  );
+
+  const updateAlbumPhotos = useCallback(
+    (album: ApiAlbum, photoIds: string[]) => {
+      setLocalAlbums((current) =>
+        current.map((item) => {
+          if (item.id !== album.id) return item;
+          const photos = visiblePhotos.filter((photo) => photoIds.includes(photo.id));
+          return {
+            ...item,
+            photo_ids: photoIds,
+            photo_count: photoIds.length,
+            cover_photo_id: photos[0]?.id || null,
+            cover_url: photos[0]?.thumbnail_url || null,
+            photos,
+          };
+        }),
+      );
+      showSuccess('Album updated');
+    },
+    [showSuccess, visiblePhotos],
+  );
+
+  const deleteAlbum = useCallback(
+    (album: ApiAlbum) => {
+      setLocalAlbums((current) => current.filter((item) => item.id !== album.id));
+      setSelectedAlbumId(null);
+      showSuccess('Album deleted; photos were kept');
+    },
+    [showSuccess],
+  );
+
   const refreshBackend = useCallback(async () => {
     if (!serverOnline || !backendEvent) return;
     const [apiPeople, apiAlbums, apiPhotos, events] = await Promise.all([
@@ -2644,7 +2971,10 @@ function QuackSortApp() {
   const handleCreateAlbum = useCallback(
     async (name: string, description: string) => {
       if (!serverOnline || !backendEvent) {
-        const photoIds = visiblePhotos.map((photo) => photo.id);
+        const photoIds = selectedPhotoIds.length
+          ? selectedPhotoIds
+          : visiblePhotos.map((photo) => photo.id);
+        const albumPhotos = visiblePhotos.filter((photo) => photoIds.includes(photo.id));
         const album: ApiAlbum = {
           id: `local-album-${Date.now()}`,
           name,
@@ -2653,14 +2983,15 @@ function QuackSortApp() {
           photo_ids: photoIds,
           photo_count: photoIds.length,
           cover_photo_id: photoIds[0] || null,
-          cover_url: visiblePhotos[0]?.thumbnail_url || null,
+          cover_url: albumPhotos[0]?.thumbnail_url || null,
           top_score: Math.max(
             0,
-            ...visiblePhotos.map((photo) => photo.raw_quality.total_score || 0),
+            ...albumPhotos.map((photo) => photo.raw_quality.total_score || 0),
           ),
-          photos: visiblePhotos,
+          photos: albumPhotos,
         };
         setLocalAlbums((current) => [album, ...current]);
+        setSelectedPhotoIds([]);
         showSuccess('Album saved on this device');
         return;
       }
@@ -2672,7 +3003,7 @@ function QuackSortApp() {
       await refreshBackend();
       showSuccess('Album created from quality-ranked photos');
     },
-    [backendEvent, refreshBackend, serverOnline, showSuccess, visiblePhotos],
+    [backendEvent, refreshBackend, selectedPhotoIds, serverOnline, showSuccess, visiblePhotos],
   );
 
   const handleJoinEvent = useCallback(
@@ -2800,6 +3131,14 @@ function QuackSortApp() {
               onOpenPhoto={openPhoto}
               onImportPhotos={() => void importDevicePhotos()}
               favoritePhotoIds={favoritePhotoIds}
+              selectedPhotoIds={selectedPhotoIds}
+              onToggleSelection={togglePhotoSelection}
+              onClearSelection={() => setSelectedPhotoIds([])}
+              onBatchFavorite={batchFavorite}
+              onBatchDelete={batchDelete}
+              onBatchAlbum={() => {
+                if (selectedPhotoIds.length) setSheet('addToAlbum');
+              }}
             />
           ) : null}
           {screen === 'sort' ? (
@@ -2843,6 +3182,13 @@ function QuackSortApp() {
               backendEvent={backendEvent}
               backendPhotos={visiblePhotos}
               onOpenGallery={(albumId) => void openGallery(albumId)}
+              onOpenAlbumOptions={(albumId) => {
+                const album = localAlbums.find((item) => item.id === albumId);
+                if (!album) return;
+                setSelectedAlbumId(album.id);
+                setGalleryPhotos(visiblePhotos);
+                setSheet('album');
+              }}
             />
           ) : null}
           {screen === 'more' ? (
@@ -2878,6 +3224,13 @@ function QuackSortApp() {
         availablePeople={visiblePeople}
         profile={profile}
         onSaveProfile={saveProfile}
+        selectedPhotoIds={selectedPhotoIds}
+        localAlbums={localAlbums}
+        selectedAlbum={selectedAlbum}
+        onAddSelectedToAlbum={addSelectedToAlbum}
+        onRenameAlbum={renameAlbum}
+        onDeleteAlbum={deleteAlbum}
+        onUpdateAlbumPhotos={updateAlbumPhotos}
       />
       {toast ? (
         <View style={[styles.toast, { top: insets.top + 12 }]}>
@@ -3450,6 +3803,29 @@ const styles = StyleSheet.create({
     gap: 8,
     marginBottom: 12,
   },
+  batchToolbar: {
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 16,
+    paddingHorizontal: 14,
+    borderRadius: 16,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.line,
+    marginBottom: 12,
+  },
+  batchCount: {
+    flex: 1,
+    color: colors.ink,
+    fontSize: 12,
+    fontWeight: '900',
+  },
+  batchDone: {
+    color: colors.teal,
+    fontSize: 12,
+    fontWeight: '900',
+  },
   libraryFilter: {
     paddingHorizontal: 13,
     paddingVertical: 8,
@@ -3495,6 +3871,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: 'rgba(18,48,58,.8)',
+  },
+  photoSelection: {
+    position: 'absolute',
+    left: 7,
+    top: 7,
+    width: 25,
+    height: 25,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.teal,
+    borderWidth: 2,
+    borderColor: colors.white,
   },
   homePhotoScorePending: {
     backgroundColor: 'rgba(244,248,247,.9)',
@@ -4702,6 +5091,23 @@ const styles = StyleSheet.create({
     borderRadius: 17,
     overflow: 'hidden',
     backgroundColor: colors.canvasDark,
+  },
+  albumEditGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 14,
+  },
+  albumEditPhoto: {
+    width: '31%',
+    aspectRatio: 1,
+    borderRadius: 14,
+    overflow: 'hidden',
+    borderWidth: 2,
+    borderColor: 'transparent',
+  },
+  albumEditPhotoSelected: {
+    borderColor: colors.teal,
   },
   galleryImage: {
     width: '100%',
