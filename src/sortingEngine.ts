@@ -17,7 +17,7 @@ const MODEL_NAMES = ['det_10g.onnx', 'w600k_r50.onnx', '2d106det.onnx'] as const
 const MODEL_METADATA_NAMES = ['MODEL.LICENSE', 'manifest.json'] as const;
 const MODEL_DIRECTORY = new Directory(Paths.document, 'quacksort-models', 'buffalo_l');
 const MODEL_STATUS_FILE = new File(MODEL_DIRECTORY, 'ready.json');
-const MODEL_VERSION = 'buffalo_l@model-zoo-2026-09-03+clusters-v3';
+const MODEL_VERSION = 'buffalo_l@model-zoo-2026-09-03+clusters-v4';
 
 type RawImage = {
   rgba: Uint8Array;
@@ -36,6 +36,7 @@ type FaceObservation = {
   embedding: number[];
   cluster: number;
   score: number;
+  thumbnailUri?: string;
 };
 
 let detectorSession: InferenceSession | null = null;
@@ -225,6 +226,51 @@ async function loadSessions(): Promise<
   return [detectorSession, recognitionSession];
 }
 
+async function createFaceThumbnail(
+  sourceUri: string,
+  face: FaceDetection,
+  sourceWidth: number,
+  sourceHeight: number,
+  decodedWidth: number,
+  decodedHeight: number,
+  photoId: string,
+  faceIndex: number,
+): Promise<string | undefined> {
+  const margin = 0.15;
+  const width = face.box[2] - face.box[0];
+  const height = face.box[3] - face.box[1];
+  const originX = Math.max(
+    0,
+    Math.floor((face.box[0] - width * margin) * sourceWidth / decodedWidth),
+  );
+  const originY = Math.max(
+    0,
+    Math.floor((face.box[1] - height * margin) * sourceHeight / decodedHeight),
+  );
+  const cropWidth = Math.min(
+    sourceWidth - originX,
+    Math.ceil(width * (1 + margin * 2) * sourceWidth / decodedWidth),
+  );
+  const cropHeight = Math.min(
+    sourceHeight - originY,
+    Math.ceil(height * (1 + margin * 2) * sourceHeight / decodedHeight),
+  );
+  if (cropWidth <= 0 || cropHeight <= 0) return undefined;
+  const result = await ImageManipulator.manipulateAsync(
+    sourceUri,
+    [
+      { crop: { originX, originY, width: cropWidth, height: cropHeight } },
+      { resize: { width: 160, height: 160 } },
+    ],
+    { compress: 0.82, format: ImageManipulator.SaveFormat.JPEG },
+  );
+  const directory = new Directory(Paths.document, 'quacksort-gallery', 'face-thumbnails');
+  directory.create({ idempotent: true, intermediates: true });
+  const target = new File(directory, `${photoId}-${faceIndex}.jpg`);
+  await new File(result.uri).copy(target, { overwrite: true });
+  return target.uri;
+}
+
 async function detectFaces(image: RawImage, session: InferenceSession): Promise<{
   faces: FaceDetection[];
   inputWidth: number;
@@ -280,6 +326,7 @@ async function detectFaces(image: RawImage, session: InferenceSession): Promise<
           centerY + landmarkData[landmarkOffset + point * 2 + 1] * stride,
         ]);
       }
+
       if (faceBox[2] > faceBox[0] && faceBox[3] > faceBox[1]) {
         faces.push({ box: faceBox, score: scoreData[index], landmarks: faceLandmarks });
       }
@@ -489,7 +536,7 @@ export async function sortPhotosOnDevice(
       }
       const detection = await detectFaces(detectorImage, detector);
       const photoObservations: FaceObservation[] = [];
-      for (const face of detection.faces) {
+      for (const [faceIndex, face] of detection.faces.entries()) {
         const landmarks = face.landmarks.map(([x, y]) => [x, y]);
         const embedding = await recognizeFace(detectorImage, landmarks, recognition);
         photoObservations.push({
@@ -497,6 +544,16 @@ export async function sortPhotosOnDevice(
           embedding,
           cluster: -1,
           score: face.score,
+          thumbnailUri: await createFaceThumbnail(
+            photo.thumbnail_url,
+            face,
+            decoded.originalWidth,
+            decoded.originalHeight,
+            decoded.image.width,
+            decoded.image.height,
+            photo.id,
+            faceIndex,
+          ),
         });
       }
       observations.push(...photoObservations);
@@ -542,6 +599,8 @@ export async function sortPhotosOnDevice(
     retainedFaces[photoId] = photoObservations.map((item) => ({
       embedding: item.embedding,
       cluster: item.cluster,
+      thumbnailUri: item.thumbnailUri,
+      score: item.score,
     }));
   }
   onProgress(92, 'Building personal galleries');

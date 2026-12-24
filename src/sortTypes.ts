@@ -1,6 +1,8 @@
 export type StoredFace = {
   embedding: number[];
   cluster: number;
+  thumbnailUri?: string;
+  score?: number;
 };
 
 export type LocalSortState = {

@@ -103,4 +103,10 @@ export async function removeStoredPhoto(photo: ApiPhoto): Promise<void> {
   if (Platform.OS === 'web' || !photo.id.startsWith('device-')) return;
   const file = new File(photo.thumbnail_url);
   if (file.exists) file.delete();
+  const thumbnailDirectory = new Directory(Paths.document, 'quacksort-gallery', 'face-thumbnails');
+  if (thumbnailDirectory.exists) {
+    for (const entry of thumbnailDirectory.list()) {
+      if (entry instanceof File && entry.name.startsWith(`${photo.id}-`)) entry.delete();
+    }
+  }
 }

@@ -2374,7 +2374,13 @@ function QuackSortApp() {
             .length,
           confidence: localClusterConfidence(sortState.facesByPhoto, clusterId),
           color: existing?.color || personColors[index % personColors.length],
-          avatarUrl: existing?.avatarUrl,
+          avatarUrl:
+            existing?.avatarUrl ||
+            Object.values(sortState.facesByPhoto)
+              .flat()
+              .filter((face) => face.cluster === clusterId)
+              .sort((left, right) => (right.score || 0) - (left.score || 0))
+              .find((face) => face.thumbnailUri)?.thumbnailUri,
         };
       }),
     );
