@@ -51,6 +51,9 @@ jobs:
           distribution: temurin
           java-version: 17
 
+      - name: Restore Gradle build cache
+        uses: gradle/actions/setup-gradle@v5
+
       - name: Configure Android SDK
         run: |
           SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/sdkmanager' | sort -V | tail -1)"

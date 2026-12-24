@@ -41,16 +41,21 @@ The result is a signed, installable APK suitable for internal testing.
 
 The repository includes `.github/workflows/android-apk-release.yml`.
 
-For the optional EAS/live path, configure these once:
+Every push to `demo-apk` builds a standalone demo APK, creates a versioned GitHub
+Release, and reuses the Gradle cache. The release tag is derived from
+`package.json` unless one is supplied manually.
 
-1. Initialize EAS in this project with `npx --yes eas-cli@latest login` and `npx --yes eas-cli@latest init`.
-2. Add `EXPO_TOKEN` as a GitHub Actions repository secret.
-3. Run the `Build Android APK Release` workflow.
-4. Enter the public HTTPS API URL and release tag.
+The workflow also supports a manual live build. Run `Build Android APK Release`,
+choose `live`, and provide the public HTTPS API URL.
 
-The workflow builds the signed APK through EAS and publishes it as an asset on a
-GitHub Release. GitHub is the distribution endpoint; EAS performs the native
-Android build and signing.
+The app checks this GitHub repository from **More → Check for updates**. When a
+new release exists, it opens the APK download and Android asks for the final
+install confirmation. Sideloaded apps cannot silently install APKs; that
+confirmation is an Android security requirement.
+
+Native dependency or Android configuration changes always require a new APK.
+JavaScript-only over-the-air updates are a separate EAS Update capability and
+require linking the project to an Expo account.
 
 ## Build a Play Store app bundle
 

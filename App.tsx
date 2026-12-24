@@ -12,6 +12,7 @@ import {
   ChevronDown,
   ChevronRight,
   CircleUserRound,
+  Download,
   FolderHeart,
   GalleryHorizontalEnd,
   Grid2X2,
@@ -41,10 +42,12 @@ import {
 } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
+  Alert,
   Animated,
   Dimensions,
   Image,
   KeyboardAvoidingView,
+  Linking,
   Modal,
   Platform,
   Pressable,
@@ -66,6 +69,8 @@ import { PhotoMosaic } from './src/PhotoMosaic';
 import { colors } from './src/theme';
 import { SmartImage } from './src/ui/SmartImage';
 import { demoAlbums, demoEvent, demoPeople, demoPhotos } from './src/demo';
+import packageInfo from './package.json';
+import { checkForAppUpdate } from './src/updates';
 import {
   absoluteApiUrl,
   createEvent as createBackendEvent,
@@ -1024,7 +1029,57 @@ function MoreScreen({
   openSheet: (sheet: Sheet) => void;
   openScreen: (screen: Screen) => void;
 }) {
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+
+  const checkForUpdates = async () => {
+    if (checkingUpdate) return;
+    setCheckingUpdate(true);
+    try {
+      const update = await checkForAppUpdate(packageInfo.version);
+      if (!update.available) {
+        Alert.alert(
+          'You are up to date',
+          `QuackSort ${update.currentVersion} is the latest available version.`,
+        );
+        return;
+      }
+
+      Alert.alert(
+        `QuackSort ${update.latestVersion} is available`,
+        'Download the APK, then confirm the Android install prompt. Your existing app data is kept.',
+        [
+          { text: 'Later', style: 'cancel' },
+          {
+            text: 'Download update',
+            onPress: () => {
+              void Linking.openURL(update.downloadUrl);
+            },
+          },
+          {
+            text: 'Release details',
+            onPress: () => {
+              void Linking.openURL(update.releaseUrl);
+            },
+          },
+        ],
+      );
+    } catch (error) {
+      Alert.alert(
+        'Could not check for updates',
+        error instanceof Error ? error.message : 'Please try again later.',
+      );
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
+
   const tools: { title: string; subtitle: string; icon: LucideIcon; action: () => void }[] = [
+    {
+      title: checkingUpdate ? 'Checking for updates…' : 'Check for updates',
+      subtitle: `Installed version ${packageInfo.version}`,
+      icon: Download,
+      action: () => void checkForUpdates(),
+    },
     {
       title: 'Enrollments',
       subtitle: 'Add a name and selfie',
