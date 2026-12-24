@@ -1,0 +1,66 @@
+name: Build Android APK Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      api_url:
+        description: Public HTTPS backend URL
+        required: true
+        type: string
+      release_tag:
+        description: Release tag, for example v1.0.0
+        required: true
+        default: v1.0.0
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Validate release configuration
+        env:
+          API_URL: ${{ inputs.api_url }}
+        run: |
+          node -e "const u=process.env.API_URL; if(!/^https:\\/\\//.test(u)) throw new Error('api_url must start with https://'); if(u.includes('REPLACE_WITH_YOUR_API_HOST')) throw new Error('Set a real API URL');"
+          node -e "const p=require('./package.json'); if(!p.version) throw new Error('package version is required');"
+
+      - name: Inject production API URL
+        env:
+          API_URL: ${{ inputs.api_url }}
+        run: |
+          node -e "const fs=require('fs'); const p='eas.json'; const c=JSON.parse(fs.readFileSync(p)); c.build.preview.env.EXPO_PUBLIC_API_URL=process.env.API_URL.replace(/\\/$/,''); fs.writeFileSync(p,JSON.stringify(c,null,2)+'\\n');"
+
+      - name: Build signed APK with EAS
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: npx --yes eas-cli@latest build --platform android --profile preview --non-interactive --wait --json > eas-build.json
+
+      - name: Download APK artifact
+        run: |
+          APK_URL="$(node -e "const fs=require('fs');const x=JSON.parse(fs.readFileSync('eas-build.json'));const b=Array.isArray(x)?x[0]:x;const u=b.artifacts?.buildUrl||b.artifacts?.applicationArchiveUrl;if(!u)throw new Error('EAS did not return an APK URL');process.stdout.write(u)")"
+          curl --fail --location "$APK_URL" --output "QuackSort-${{ inputs.release_tag }}.apk"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          gh release create "$RELEASE_TAG" "QuackSort-$RELEASE_TAG.apk" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "QuackSort $RELEASE_TAG" \
+            --notes "Installable Android APK. Connects to ${{ inputs.api_url }}."

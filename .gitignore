@@ -8,6 +8,13 @@ node_modules/
 dist/
 web-build/
 expo-env.d.ts
+.eas/
+
+# Local pipeline state and downloaded models
+backend/data/
+backend/model-cache/
+backend/.pytest_cache/
+backend/accuracy-data/
 
 # Native
 .kotlin/

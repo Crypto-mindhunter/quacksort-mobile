@@ -1,20 +1,3951 @@
 import { StatusBar } from 'expo-status-bar';
-import { StyleSheet, Text, View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import * as Haptics from 'expo-haptics';
+import * as ImagePicker from 'expo-image-picker';
+import {
+  Archive,
+  ArrowLeft,
+  Bell,
+  Camera,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  CircleUserRound,
+  FolderHeart,
+  GalleryHorizontalEnd,
+  Grid2X2,
+  HeartHandshake,
+  Home,
+  ImagePlus,
+  Images,
+  Link2,
+  ListFilter,
+  LockKeyhole,
+  MoreHorizontal,
+  Plus,
+  QrCode,
+  Search,
+  Send,
+  Settings2,
+  Share2,
+  ShieldCheck,
+  Sparkles,
+  Upload,
+  UserPlus,
+  Users,
+  WandSparkles,
+  X,
+  Zap,
+  type LucideIcon,
+} from 'lucide-react-native';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  Animated,
+  Dimensions,
+  Image,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native';
+import { albums, people, recentActivity, type Person } from './src/data';
+import { PhotoMosaic } from './src/PhotoMosaic';
+import { colors } from './src/theme';
+import { SmartImage } from './src/ui/SmartImage';
+import {
+  absoluteApiUrl,
+  createEvent as createBackendEvent,
+  createAlbum as createBackendAlbum,
+  getSortJob,
+  getSyncManifest,
+  healthCheck,
+  listAlbums,
+  listEvents,
+  listPeople,
+  listPersonPhotos,
+  listPhotos,
+  startSort,
+  uploadPhotos,
+  joinByEventCode,
+  updatePhotoFavorites,
+  type ApiAlbum,
+  type ApiEvent,
+  type ApiPerson,
+  type ApiPhoto,
+  type SortJob,
+  getAlbum,
+} from './src/api';
+
+type Screen = 'home' | 'sort' | 'people' | 'albums' | 'more';
+type Sheet =
+  | 'events'
+  | 'createEvent'
+  | 'join'
+  | 'enroll'
+  | 'person'
+  | 'groups'
+  | 'gallery'
+  | 'privacy'
+  | 'notifications'
+  | 'createAlbum'
+  | 'share'
+  | null;
+
+const { width: windowWidth } = Dimensions.get('window');
+const wideLayout = windowWidth > 700;
+const nativeAnimations = Platform.OS !== 'web';
+const brandDuck = require('./assets/brand-duck.webp');
+
+function appTap() {
+  if (Platform.OS !== 'web') {
+    void Haptics.selectionAsync();
+  }
+}
+
+function IconButton({
+  icon: Icon,
+  onPress,
+  label,
+  dark = false,
+  showIndicator = false,
+}: {
+  icon: LucideIcon;
+  onPress: () => void;
+  label: string;
+  dark?: boolean;
+  showIndicator?: boolean;
+}) {
+  return (
+    <Pressable
+      accessibilityLabel={label}
+      accessibilityRole="button"
+      onPress={() => {
+        appTap();
+        onPress();
+      }}
+      style={({ pressed }) => [
+        styles.iconButton,
+        dark && styles.iconButtonDark,
+        pressed && styles.pressed,
+      ]}
+    >
+      <Icon size={20} color={dark ? colors.white : colors.ink} strokeWidth={2.2} />
+      {showIndicator ? <View style={styles.notificationIndicator} /> : null}
+    </Pressable>
+  );
+}
+
+function Avatar({
+  person,
+  size = 50,
+}: {
+  person: Pick<Person, 'initials' | 'color' | 'avatarUrl'>;
+  size?: number;
+}) {
+  return (
+    <View
+      style={[
+        styles.avatar,
+        { width: size, height: size, borderRadius: size / 2, backgroundColor: person.color },
+      ]}
+    >
+      {person.avatarUrl ? (
+        <SmartImage source={{ uri: person.avatarUrl }} style={styles.avatarImage} resizeMode="cover" />
+      ) : (
+        <Text style={[styles.avatarText, { fontSize: size * 0.31 }]}>{person.initials}</Text>
+      )}
+    </View>
+  );
+}
+
+function Button({
+  children,
+  onPress,
+  variant = 'primary',
+  icon: Icon,
+  disabled = false,
+}: {
+  children: ReactNode;
+  onPress: () => void;
+  variant?: 'primary' | 'secondary' | 'quiet';
+  icon?: LucideIcon;
+  disabled?: boolean;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      disabled={disabled}
+      onPress={() => {
+        appTap();
+        onPress();
+      }}
+      style={({ pressed }) => [
+        styles.button,
+        styles[`button_${variant}`],
+        pressed && styles.pressed,
+        disabled && styles.disabled,
+      ]}
+    >
+      {Icon ? <Icon size={18} color={variant === 'primary' ? colors.ink : colors.teal} /> : null}
+      <Text style={[styles.buttonText, styles[`buttonText_${variant}`]]}>{children}</Text>
+    </Pressable>
+  );
+}
+
+function SectionTitle({
+  title,
+  action,
+  onAction,
+}: {
+  title: string;
+  action?: string;
+  onAction?: () => void;
+}) {
+  return (
+    <View style={styles.sectionTitleRow}>
+      <Text style={styles.sectionTitle}>{title}</Text>
+      {action && onAction ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={onAction}
+          style={({ pressed }) => pressed && styles.pressed}
+        >
+          <Text style={styles.sectionAction}>{action}</Text>
+        </Pressable>
+      ) : action ? (
+        <Text style={styles.sectionMeta}>{action}</Text>
+      ) : null}
+    </View>
+  );
+}
+
+function Reveal({
+  index = 0,
+  style,
+  children,
+}: {
+  index?: number;
+  style: StyleProp<ViewStyle>;
+  children: ReactNode;
+}) {
+  const opacity = useRef(new Animated.Value(0)).current;
+  const translate = useRef(new Animated.Value(12)).current;
+
+  useEffect(() => {
+    Animated.parallel([
+      Animated.timing(opacity, {
+        toValue: 1,
+        duration: 260,
+        delay: Math.min(index, 8) * 42,
+        useNativeDriver: nativeAnimations,
+      }),
+      Animated.spring(translate, {
+        toValue: 0,
+        delay: Math.min(index, 8) * 42,
+        damping: 18,
+        stiffness: 150,
+        useNativeDriver: nativeAnimations,
+      }),
+    ]).start();
+  }, [index, opacity, translate]);
+
+  return (
+    <Animated.View style={[style, { opacity, transform: [{ translateY: translate }] }]}>
+      {children}
+    </Animated.View>
+  );
+}
+
+function AppHeader({
+  screen,
+  onBack,
+  onShare,
+  onProfile,
+  onNotifications,
+  onBrand,
+  onEvent,
+}: {
+  screen: Screen;
+  onBack: () => void;
+  onShare: () => void;
+  onProfile: () => void;
+  onNotifications: () => void;
+  onBrand: () => void;
+  onEvent: () => void;
+}) {
+  if (screen !== 'home') {
+    const title = screen === 'sort' ? 'Smart sort' : screen[0].toUpperCase() + screen.slice(1);
+    return (
+      <View style={styles.header}>
+        <IconButton icon={ArrowLeft} label="Go home" onPress={onBack} />
+        <Text style={styles.headerTitle}>{title}</Text>
+        <IconButton icon={Share2} label="Share event" onPress={onShare} />
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.header}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="About QuackSort privacy"
+        onPress={onBrand}
+        style={({ pressed }) => [styles.brandRow, pressed && styles.pressed]}
+      >
+        <View style={styles.logoFrame}>
+          <Image source={brandDuck} style={styles.logoImage} resizeMode="contain" />
+        </View>
+        <View>
+          <Text style={styles.brandText}>QuackSort</Text>
+          <Text style={styles.brandTagline}>Your event, organized</Text>
+        </View>
+      </Pressable>
+      <View style={styles.headerActions}>
+        <IconButton icon={Images} label="Current event" onPress={onEvent} showIndicator />
+        <IconButton
+          icon={Bell}
+          label="Notifications"
+          onPress={onNotifications}
+          showIndicator
+        />
+        <Pressable
+          accessibilityLabel="Open profile"
+          accessibilityRole="button"
+          onPress={onProfile}
+          style={({ pressed }) => [styles.profileButton, pressed && styles.pressed]}
+        >
+          <Text style={styles.profileText}>AR</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
+function HomeScreen({
+  backendEvent,
+  backendPhotos,
+  backendPeople,
+  onOpenGallery,
+  onOpenPhoto,
+}: {
+  backendEvent: ApiEvent | null;
+  backendPhotos: ApiPhoto[] | null;
+  backendPeople: Person[] | null;
+  onOpenGallery: () => void;
+  onOpenPhoto: (photo: ApiPhoto) => void;
+}) {
+  const heroPhoto = backendPhotos?.[0];
+  const libraryPhotos = backendPhotos || [];
+
+  return (
+    <ScrollView
+      contentContainerStyle={styles.scrollContent}
+      showsVerticalScrollIndicator={false}
+    >
+      {backendEvent ? (
+        <View style={styles.homeSortSummary}>
+          <View style={styles.homeSortIcon}>
+            {backendEvent.pending_photo_count ? (
+              <WandSparkles size={18} color={colors.tealDark} />
+            ) : (
+              <Check size={18} color={colors.tealDark} />
+            )}
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.homeSortEyebrow}>RECENT SORT · {backendEvent.invite_code}</Text>
+            <Text style={styles.homeSortTitle}>
+              {backendEvent.sorted_photo_count}/{backendEvent.photo_count} photos sorted
+            </Text>
+            <Text style={styles.homeSortMeta}>
+              {backendPeople?.length ?? backendEvent.people_count} people found
+              {backendEvent.pending_photo_count
+                ? ` · ${backendEvent.pending_photo_count} pending`
+                : ' · Complete'}
+            </Text>
+          </View>
+          <ChevronRight size={18} color={colors.muted} />
+        </View>
+      ) : null}
+
+      <View style={styles.heroCard}>
+        {heroPhoto ? (
+          <SmartImage
+            source={{ uri: absoluteApiUrl(heroPhoto.thumbnail_url) }}
+            style={styles.homeHeroImage}
+            resizeMode="cover"
+          />
+        ) : (
+          <PhotoMosaic />
+        )}
+        <LinearGradient
+          colors={['rgba(18,48,58,0)', 'rgba(18,48,58,.16)', 'rgba(18,48,58,.96)']}
+          locations={[0, 0.28, 0.68]}
+          style={styles.heroGradientOverlay}
+        />
+        <View style={styles.heroContent}>
+          <Text style={styles.heroKicker}>YOUR EVENT, SORTED.</Text>
+          <Text style={styles.heroTitle}>
+            {heroPhoto ? 'Your best moments, all in one place.' : 'Every face, found. Every memory, yours.'}
+          </Text>
+          <Button icon={Images} onPress={onOpenGallery}>
+            Browse library
+          </Button>
+        </View>
+      </View>
+
+      {libraryPhotos.length ? (
+        <>
+          <SectionTitle title="All photos" action={`${libraryPhotos.length} photos`} />
+          <View style={styles.homePhotoGrid}>
+            {libraryPhotos.map((photo, index) => (
+              <Reveal
+                key={photo.id}
+                index={index}
+                style={[styles.homePhotoTile, index === 0 && styles.homePhotoTileFeatured]}
+              >
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Open ranked photo ${index + 1}`}
+                  onPress={() => onOpenPhoto(photo)}
+                  style={({ pressed }) => [styles.homePhotoPressable, pressed && styles.pressed]}
+                >
+                  <SmartImage
+                    source={{ uri: absoluteApiUrl(photo.thumbnail_url) }}
+                    style={styles.homePhotoImage}
+                    resizeMode="cover"
+                  />
+                  {photo.status === 'done' ? (
+                    <View style={styles.homePhotoScore}>
+                      <Sparkles size={10} color={colors.yellow} />
+                      <Text style={styles.homePhotoScoreText}>
+                        {Math.round((photo.raw_quality.total_score || 0) * 100)}
+                      </Text>
+                    </View>
+                  ) : (
+                    <View
+                      style={[
+                        styles.homePhotoScore,
+                        photo.status === 'failed' && styles.homePhotoScoreFailed,
+                      ]}
+                    >
+                      <Text style={styles.homePhotoScoreText}>
+                        {photo.status === 'failed' ? 'Failed' : 'Pending'}
+                      </Text>
+                    </View>
+                  )}
+                </Pressable>
+              </Reveal>
+            ))}
+          </View>
+        </>
+      ) : null}
+
+      {backendEvent && backendEvent.photo_count === 0 ? (
+        <>
+        <SectionTitle title="Recent activity" />
+        <View style={styles.activityEmpty}>
+          <Sparkles size={20} color={colors.teal} />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.activityTitle}>Your event is ready</Text>
+            <Text style={styles.activityMeta}>Add photos to start building its story.</Text>
+          </View>
+        </View>
+        </>
+      ) : null}
+      <View style={{ height: 28 }} />
+    </ScrollView>
+  );
+}
+
+function SortScreen({
+  eventId,
+  eventPhotoCount,
+  backendEvent,
+  backendPhotos,
+  peopleCount,
+  onRefresh,
+  onNotify,
+}: {
+  eventId: string | null;
+  eventPhotoCount: number;
+  backendEvent: ApiEvent | null;
+  backendPhotos: ApiPhoto[] | null;
+  peopleCount: number;
+  onRefresh: () => void;
+  onNotify: (message: string) => void;
+}) {
+  const [progress, setProgress] = useState(0);
+  const [running, setRunning] = useState(false);
+  const [activeJob, setActiveJob] = useState<SortJob | null>(null);
+  const [importedPhotos, setImportedPhotos] = useState(0);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!running) return;
+    if (eventId && activeJob) return;
+    const timer = setInterval(() => {
+      setProgress((value) => {
+        const next = Math.min(100, value + 4);
+        if (next === 100) {
+          setRunning(false);
+          if (Platform.OS !== 'web') void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        }
+        return next;
+      });
+    }, 90);
+    return () => clearInterval(timer);
+  }, [running, eventId, activeJob]);
+
+  useEffect(() => {
+    if (!activeJob || !eventId) return;
+    let stopped = false;
+    const poll = async () => {
+      try {
+        const next = await getSortJob(activeJob.id);
+        if (stopped) return;
+        setActiveJob(next);
+        setProgress(next.progress);
+        setError(next.error);
+        if (next.status === 'completed') {
+          setRunning(false);
+          onRefresh();
+          onNotify('Smart sort complete');
+          if (Platform.OS !== 'web') {
+            void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+          }
+        } else if (next.status === 'error' || next.status === 'cancelled') {
+          setRunning(false);
+        }
+      } catch (jobError) {
+        if (!stopped) {
+          setRunning(false);
+          setError(jobError instanceof Error ? jobError.message : 'Could not read sort progress.');
+        }
+      }
+    };
+    void poll();
+    const timer = setInterval(() => void poll(), 650);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  }, [activeJob?.id, eventId, onNotify, onRefresh]);
+
+  const phase =
+    activeJob?.message ||
+    (progress === 0
+      ? 'Ready when you are'
+      : progress < 28
+        ? 'Reading photo details'
+        : progress < 63
+          ? 'Finding familiar faces'
+          : progress < 100
+            ? 'Building personal galleries'
+            : 'Everything is sorted');
+
+  const importFromGallery = async () => {
+    setError('');
+    const picker = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsMultipleSelection: true,
+      quality: 1,
+    });
+    if (picker.canceled) return;
+    const assets = picker.assets.map((asset, index) => ({
+      uri: asset.uri,
+      name: asset.fileName || `photo-${Date.now()}-${index + 1}.jpg`,
+      mimeType: asset.mimeType,
+    }));
+    if (!eventId) {
+      setImportedPhotos(assets.length);
+      onNotify(`${assets.length} photos ready in demo mode`);
+      return;
+    }
+    try {
+      const result = await uploadPhotos(eventId, assets);
+      setImportedPhotos(result.count);
+      onNotify(`${result.count} photos added to this event`);
+      onRefresh();
+    } catch (uploadError) {
+      setError(uploadError instanceof Error ? uploadError.message : 'Photo upload failed.');
+    }
+  };
+
+  const beginSort = async () => {
+    setError('');
+    setProgress(0);
+    if (!eventId) {
+      setRunning(true);
+      return;
+    }
+    setRunning(true);
+    try {
+      const job = await startSort(eventId);
+      setActiveJob(job);
+      setProgress(job.progress);
+    } catch (sortError) {
+      setRunning(false);
+      setError(sortError instanceof Error ? sortError.message : 'Sorting failed to start.');
+    }
+  };
+
+  return (
+    <ScrollView contentContainerStyle={styles.screenContent} showsVerticalScrollIndicator={false}>
+      <Text style={styles.pageIntro}>Turn an entire photo folder into personal galleries.</Text>
+      {backendEvent ? (
+        <View style={styles.recentSortCard}>
+          <View style={styles.recentSortHeader}>
+            <View>
+              <Text style={styles.cardEyebrow}>RECENT SORT · EVENT CODE</Text>
+              <Text style={styles.recentSortTitle}>{backendEvent.name}</Text>
+            </View>
+            <View style={styles.eventCodePill}>
+              <Text style={styles.eventCodePillText}>{backendEvent.invite_code}</Text>
+            </View>
+          </View>
+          <View style={styles.sortMetricGrid}>
+            <View style={styles.sortMetric}>
+              <Text style={styles.sortMetricValue}>
+                {backendEvent.sorted_photo_count}/{backendEvent.photo_count}
+              </Text>
+              <Text style={styles.sortMetricLabel}>Photos sorted</Text>
+            </View>
+            <View style={styles.sortMetric}>
+              <Text style={styles.sortMetricValue}>{backendEvent.face_count}</Text>
+              <Text style={styles.sortMetricLabel}>Faces found</Text>
+            </View>
+            <View style={styles.sortMetric}>
+              <Text style={styles.sortMetricValue}>{peopleCount}</Text>
+              <Text style={styles.sortMetricLabel}>People found</Text>
+            </View>
+          </View>
+          <Text style={styles.recentSortMeta}>
+            {backendEvent.pending_photo_count} pending · {backendEvent.failed_photo_count} failed
+            {backendEvent.last_sort_time
+              ? ` · Last sorted ${new Date(backendEvent.last_sort_time).toLocaleDateString()}`
+              : ' · Not sorted yet'}
+          </Text>
+        </View>
+      ) : null}
+      <LinearGradient colors={['#12303A', '#1F6F78']} style={styles.sortHero}>
+        <View style={styles.sortHeroTop}>
+          <View style={styles.glowingOrb}>
+            <WandSparkles size={34} color={colors.yellow} />
+          </View>
+          <View style={styles.localBadge}>
+            <LockKeyhole size={13} color={colors.white} />
+            <Text style={styles.localBadgeText}>100% local</Text>
+          </View>
+        </View>
+        <Text style={styles.sortHeroTitle}>Your memories stay yours.</Text>
+        <Text style={styles.sortHeroText}>
+          Photos are analyzed on this device. Nothing is uploaded to a server.
+        </Text>
+      </LinearGradient>
+
+      <View style={styles.sortCard}>
+        <View style={styles.sortCardHeader}>
+          <View>
+            <Text style={styles.cardEyebrow}>
+              {backendEvent
+                ? `${backendEvent.invite_code} · ${backendEvent.date || 'EVENT'}`
+                : 'EVENT'}
+            </Text>
+            <Text style={styles.sortCardTitle}>
+              {progress === 100
+                ? 'Sort complete'
+                : backendEvent?.pending_photo_count
+                  ? `${backendEvent.pending_photo_count} new photos`
+                  : 'All photos organized'}
+            </Text>
+          </View>
+          <View style={styles.photoCountBadge}>
+            <Images size={16} color={colors.teal} />
+            <Text style={styles.photoCountText}>
+              {importedPhotos || eventPhotoCount || 248}
+            </Text>
+          </View>
+        </View>
+
+        {backendPhotos?.length ? (
+          <View style={styles.sortSourceMosaic}>
+            {backendPhotos.slice(0, 3).map((photo) => (
+              <SmartImage
+                key={photo.id}
+                source={{ uri: absoluteApiUrl(photo.thumbnail_url) }}
+                style={styles.sortSourceImage}
+                resizeMode="cover"
+              />
+            ))}
+          </View>
+        ) : (
+          <View style={styles.sortEmptyPhotos}>
+            <ImagePlus size={27} color={colors.muted} />
+            <Text style={styles.sortEmptyPhotosText}>Choose photos to begin</Text>
+          </View>
+        )}
+
+        <View style={styles.progressHeader}>
+          <Text style={styles.progressPhase}>{phase}</Text>
+          <Text style={styles.progressPercent}>{progress}%</Text>
+        </View>
+        <View style={styles.progressTrack}>
+          <View style={[styles.progressFill, { width: `${progress}%` }]} />
+        </View>
+        <View style={styles.sortChecklist}>
+          <Text style={styles.checkRow}>
+            <Check size={15} color={progress > 28 ? colors.teal : colors.line} /> Read{' '}
+            {eventPhotoCount || importedPhotos || 0} photos
+          </Text>
+          <Text style={styles.checkRow}>
+            <Check size={15} color={progress > 63 ? colors.teal : colors.line} /> Match enrolled faces
+          </Text>
+          <Text style={styles.checkRow}>
+            <Check size={15} color={progress === 100 ? colors.teal : colors.line} /> Build albums by person
+          </Text>
+        </View>
+
+        <Button variant="secondary" icon={ImagePlus} onPress={importFromGallery}>
+          Choose photos
+        </Button>
+        <View style={{ height: 10 }} />
+        <Button
+          icon={progress === 100 ? Check : WandSparkles}
+          onPress={beginSort}
+          disabled={running}
+        >
+          {running ? 'Sorting locally…' : progress === 100 ? 'Run again' : 'Sort these photos'}
+        </Button>
+        {error ? <Text style={styles.inlineError}>{error}</Text> : null}
+      </View>
+
+      <SectionTitle title="What happens next" />
+      <View style={styles.processCard}>
+        {[
+          { icon: CircleUserRound, title: 'Personal galleries', text: 'Every enrolled person gets only their photos.' },
+          { icon: HeartHandshake, title: 'Connections', text: 'See which guests appear together most often.' },
+          { icon: FolderHeart, title: 'Group cards', text: 'Find everyone captured in the same frame.' },
+        ].map(({ icon: Icon, title, text }, index) => (
+          <View
+            key={title}
+            style={[styles.processRow, index < 2 && styles.rowBorder]}
+          >
+            <View style={styles.processIcon}>
+              <Icon size={19} color={colors.teal} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.processTitle}>{title}</Text>
+              <Text style={styles.processText}>{text}</Text>
+            </View>
+          </View>
+        ))}
+      </View>
+    </ScrollView>
+  );
+}
+
+function PeopleScreen({
+  openPerson,
+  backendPeople,
+}: {
+  openPerson: (person: Person) => void;
+  backendPeople: Person[] | null;
+}) {
+  const [query, setQuery] = useState('');
+  const sourcePeople = backendPeople ?? people;
+  const visiblePeople = useMemo(
+    () => sourcePeople.filter((person) => person.name.toLowerCase().includes(query.toLowerCase())),
+    [query, sourcePeople],
+  );
+
+  return (
+    <ScrollView contentContainerStyle={styles.screenContent} showsVerticalScrollIndicator={false}>
+      <Text style={styles.pageIntro}>Personal galleries from your active event.</Text>
+      <View style={styles.searchBox}>
+        <Search size={19} color={colors.muted} />
+        <TextInput
+          accessibilityLabel="Search people"
+          placeholder="Find a person"
+          placeholderTextColor={colors.muted}
+          value={query}
+          onChangeText={setQuery}
+          style={styles.searchInput}
+        />
+        <ListFilter size={18} color={colors.muted} />
+      </View>
+      <View style={styles.filterRow}>
+        <View style={[styles.filterChip, styles.filterChipActive]}>
+          <Text style={styles.filterChipTextActive}>All people · {sourcePeople.length}</Text>
+        </View>
+        <View style={styles.filterChip}>
+          <Text style={styles.filterChipText}>Most photos</Text>
+        </View>
+        <View style={styles.filterChip}>
+          <Text style={styles.filterChipText}>Unshared</Text>
+        </View>
+      </View>
+
+      <View style={styles.peopleGrid}>
+        {visiblePeople.map((person) => (
+          <Pressable
+            key={person.id}
+            accessibilityRole="button"
+            onPress={() => {
+              appTap();
+              openPerson(person);
+            }}
+            style={({ pressed }) => [styles.personTile, pressed && styles.pressed]}
+          >
+            <Avatar person={person} size={58} />
+            <Text style={styles.personName}>{person.name}</Text>
+            <Text style={styles.personCount}>{person.photos} photos</Text>
+            <View style={styles.personMatch}>
+              <Sparkles size={11} color={colors.teal} />
+              <Text style={styles.personMatchText}>
+                {person.confidence}% {person.avatarUrl ? 'cohesion' : 'match'}
+              </Text>
+            </View>
+          </Pressable>
+        ))}
+      </View>
+      {visiblePeople.length === 0 ? (
+        <View style={styles.emptyState}>
+          <Search size={28} color={colors.muted} />
+          <Text style={styles.emptyTitle}>No person found</Text>
+          <Text style={styles.emptyText}>Try a different name or enroll someone new.</Text>
+        </View>
+      ) : null}
+    </ScrollView>
+  );
+}
+
+function AlbumsScreen({
+  onShare,
+  onCreate,
+  backendAlbums,
+  backendEvent,
+  backendPhotos,
+  onOpenGallery,
+}: {
+  onShare: () => void;
+  onCreate: () => void;
+  backendAlbums: ApiAlbum[] | null;
+  backendEvent: ApiEvent | null;
+  backendPhotos: ApiPhoto[] | null;
+  onOpenGallery: (albumId?: string) => void;
+}) {
+  const bestPhoto = backendPhotos?.[0];
+  const displayedAlbums = backendAlbums
+    ? backendAlbums.map((album, index) => ({
+        id: album.id,
+        name: album.name,
+        photos: album.photo_count,
+        kind: album.person_ids.length ? `${album.person_ids.length} people` : 'Quality collection',
+        colors: albums[index % albums.length].colors,
+        coverUrl: album.cover_url ? absoluteApiUrl(album.cover_url) : undefined,
+        score: Math.round((album.top_score || 0) * 100),
+      }))
+    : albums;
+  return (
+    <ScrollView contentContainerStyle={styles.screenContent} showsVerticalScrollIndicator={false}>
+      <View style={styles.albumIntroRow}>
+        <Text style={[styles.pageIntro, { flex: 1 }]}>Meaningful collections, ready to keep or share.</Text>
+        <Pressable
+          style={styles.addRound}
+          onPress={onCreate}
+          accessibilityRole="button"
+          accessibilityLabel="Create album"
+        >
+          <Plus size={21} color={colors.ink} />
+        </Pressable>
+      </View>
+      <Pressable
+        style={styles.featuredAlbum}
+        onPress={() => onOpenGallery()}
+        accessibilityRole="button"
+        accessibilityLabel={`Open ${backendEvent ? 'best event photos' : 'all wedding moments'}`}
+      >
+        {bestPhoto ? (
+          <SmartImage
+            source={{ uri: absoluteApiUrl(bestPhoto.thumbnail_url) }}
+            style={styles.featuredAlbumImage}
+            resizeMode="cover"
+          />
+        ) : (
+          <PhotoMosaic compact />
+        )}
+        <LinearGradient colors={['transparent', 'rgba(18,48,58,.92)']} style={styles.albumGradient}>
+          <View style={styles.albumGradientContent}>
+            <View>
+              <Text style={styles.featuredAlbumTitle}>
+                {backendEvent ? 'Best of this event' : 'All wedding moments'}
+              </Text>
+              <Text style={styles.featuredAlbumMeta}>
+                {bestPhoto
+                  ? `Top quality · ${Math.round((bestPhoto.raw_quality.total_score || 0) * 100)} score`
+                  : `${backendEvent?.photo_count ?? 1248} photos · Updated today`}
+              </Text>
+            </View>
+            <View style={styles.whiteIconCircle}>
+              <ChevronRight size={20} color={colors.ink} />
+            </View>
+          </View>
+        </LinearGradient>
+      </Pressable>
+
+      {backendPhotos?.length ? (
+        <>
+          <SectionTitle title="Best-ranked photos" />
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.rankedPhotoStrip}
+          >
+            {backendPhotos.slice(0, 6).map((photo, index) => (
+              <Pressable
+                key={photo.id}
+                accessibilityRole="button"
+                accessibilityLabel={`Top quality photo ${index + 1}`}
+                onPress={() => onOpenGallery()}
+                style={({ pressed }) => [styles.rankedPhotoTile, pressed && styles.pressed]}
+              >
+                <SmartImage
+                  source={{ uri: absoluteApiUrl(photo.thumbnail_url) }}
+                  style={styles.rankedPhotoImage}
+                  resizeMode="cover"
+                />
+                <LinearGradient
+                  colors={['transparent', 'rgba(18,48,58,.8)']}
+                  style={styles.rankedPhotoShade}
+                >
+                  <View style={styles.rankedPhotoScore}>
+                    <Sparkles size={11} color={colors.yellow} />
+                    <Text style={styles.rankedPhotoScoreText}>
+                      {Math.round((photo.raw_quality.total_score || 0) * 100)}
+                    </Text>
+                  </View>
+                </LinearGradient>
+              </Pressable>
+            ))}
+          </ScrollView>
+        </>
+      ) : null}
+
+      <SectionTitle title="Your collections" action="New album" onAction={onCreate} />
+      <View style={styles.albumGrid}>
+        {displayedAlbums.map((album) => (
+          <Pressable
+            key={album.id}
+            accessibilityRole="button"
+            accessibilityLabel={`Open ${album.name} album`}
+            style={({ pressed }) => [styles.albumTile, pressed && styles.pressed]}
+            onPress={() => onOpenGallery()}
+          >
+            <View style={styles.albumCover}>
+              {'coverUrl' in album && album.coverUrl ? (
+                <SmartImage
+                  source={{ uri: album.coverUrl }}
+                  style={styles.albumCoverImage}
+                  resizeMode="cover"
+                />
+              ) : (
+                <LinearGradient colors={album.colors} style={styles.albumCoverPlaceholder}>
+                  <View style={styles.albumCoverPeople}>
+                    <View style={styles.albumPersonOne} />
+                    <View style={styles.albumPersonTwo} />
+                  </View>
+                </LinearGradient>
+              )}
+              <View style={styles.albumPhotoCount}>
+                <Images size={12} color={colors.white} />
+                <Text style={styles.albumPhotoCountText}>{album.photos}</Text>
+              </View>
+            </View>
+            <Text style={styles.albumName}>{album.name}</Text>
+            <Text style={styles.albumMeta}>
+              {album.kind}
+              {'score' in album && album.score ? ` · ${album.score} quality` : ''}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+      <View style={styles.shareBanner}>
+        <View style={styles.shareBannerIcon}>
+          <Share2 size={21} color={colors.teal} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.shareBannerTitle}>Share the right photos</Text>
+          <Text style={styles.shareBannerText}>Send personal galleries securely with one link.</Text>
+        </View>
+        <IconButton icon={ChevronRight} label="Open sharing" onPress={onShare} />
+      </View>
+    </ScrollView>
+  );
+}
+
+function MoreScreen({
+  openSheet,
+  openScreen,
+}: {
+  openSheet: (sheet: Sheet) => void;
+  openScreen: (screen: Screen) => void;
+}) {
+  const tools: { title: string; subtitle: string; icon: LucideIcon; action: () => void }[] = [
+    {
+      title: 'Enrollments',
+      subtitle: 'Add a name and selfie',
+      icon: UserPlus,
+      action: () => openSheet('enroll'),
+    },
+    {
+      title: 'Connections',
+      subtitle: 'See who appears together',
+      icon: HeartHandshake,
+      action: () => openScreen('people'),
+    },
+    {
+      title: 'Group cards',
+      subtitle: 'Find everyone in one frame',
+      icon: GalleryHorizontalEnd,
+      action: () => openSheet('groups'),
+    },
+    {
+      title: 'Receive photos',
+      subtitle: 'Connect with an event code',
+      icon: QrCode,
+      action: () => openSheet('join'),
+    },
+  ];
+
+  return (
+    <ScrollView contentContainerStyle={styles.screenContent} showsVerticalScrollIndicator={false}>
+      <View style={styles.profileHero}>
+        <Avatar person={{ initials: 'AR', color: '#1F6F78' }} size={64} />
+        <View style={{ flex: 1 }}>
+          <Text style={styles.profileName}>Alex Rivera</Text>
+          <Text style={styles.profileMeta}>Event organizer</Text>
+        </View>
+        <Settings2 size={21} color={colors.muted} />
+      </View>
+
+      <SectionTitle title="Event tools" />
+      <View style={styles.toolList}>
+        {tools.map(({ title, subtitle, icon: Icon, action }, index) => (
+          <Pressable
+            key={title}
+            accessibilityRole="button"
+            onPress={() => {
+              appTap();
+              action();
+            }}
+            style={({ pressed }) => [
+              styles.toolRow,
+              index < tools.length - 1 && styles.rowBorder,
+              pressed && styles.pressed,
+            ]}
+          >
+            <View style={styles.toolIcon}>
+              <Icon size={21} color={colors.teal} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.toolTitle}>{title}</Text>
+              <Text style={styles.toolSubtitle}>{subtitle}</Text>
+            </View>
+            <ChevronRight size={19} color={colors.muted} />
+          </Pressable>
+        ))}
+      </View>
+
+      <LinearGradient colors={['#12303A', '#1F6F78']} style={styles.syncCard}>
+        <View style={styles.syncIcon}>
+          <Link2 size={22} color={colors.yellow} />
+        </View>
+        <Text style={styles.syncCardTitle}>Desktop sync ready</Text>
+        <Text style={styles.syncCardText}>
+          Use the event code from QuackSort Desktop. Photos, people, albums, and changes
+          remain synchronized.
+        </Text>
+      </LinearGradient>
+    </ScrollView>
+  );
+}
+
+function BottomNav({
+  current,
+  onChange,
+}: {
+  current: Screen;
+  onChange: (screen: Screen) => void;
+}) {
+  const items: { screen: Screen; label: string; icon: LucideIcon }[] = [
+    { screen: 'home', label: 'Home', icon: Home },
+    { screen: 'sort', label: 'Sort', icon: WandSparkles },
+    { screen: 'people', label: 'People', icon: Users },
+    { screen: 'albums', label: 'Albums', icon: Images },
+    { screen: 'more', label: 'More', icon: MoreHorizontal },
+  ];
+
+  return (
+    <View style={styles.bottomNavWrap}>
+      <View style={styles.bottomNav}>
+        {items.map(({ screen, label, icon: Icon }) => {
+          const active = screen === current;
+          return (
+            <Pressable
+              key={screen}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+              onPress={() => onChange(screen)}
+              style={({ pressed }) => [
+                styles.navItem,
+                screen === 'sort' && styles.navItemSort,
+                pressed && styles.pressed,
+              ]}
+            >
+              <View style={[styles.navIcon, screen === 'sort' && styles.navIconSort]}>
+                {screen === 'sort' ? (
+                  <Image source={brandDuck} style={styles.navDuck} resizeMode="contain" />
+                ) : (
+                  <Icon
+                    size={21}
+                    color={active ? colors.tealDark : colors.muted}
+                    strokeWidth={active ? 2.7 : 2}
+                  />
+                )}
+                {active && screen !== 'sort' ? <View style={styles.activeNavDot} /> : null}
+              </View>
+              <Text
+                style={[
+                  styles.navLabel,
+                  (active || screen === 'sort') && styles.navLabelActive,
+                  screen === 'sort' && styles.navLabelSort,
+                ]}
+              >
+                {label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
+function SheetShell({
+  title,
+  subtitle,
+  onClose,
+  children,
+}: {
+  title: string;
+  subtitle?: string;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const translateY = useRef(new Animated.Value(56)).current;
+  const opacity = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    Animated.parallel([
+      Animated.spring(translateY, {
+        toValue: 0,
+        damping: 22,
+        stiffness: 220,
+        useNativeDriver: nativeAnimations,
+      }),
+      Animated.timing(opacity, {
+        toValue: 1,
+        duration: 180,
+        useNativeDriver: nativeAnimations,
+      }),
+    ]).start();
+  }, [opacity, translateY]);
+
+  return (
+    <View style={styles.modalRoot}>
+      <Pressable
+        accessibilityLabel="Close sheet"
+        accessibilityRole="button"
+        style={styles.modalBackdrop}
+        onPress={onClose}
+      />
+      <Animated.View style={[styles.sheetAnimated, { opacity, transform: [{ translateY }] }]}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={styles.sheet}
+      >
+        <View style={styles.sheetHandle} />
+        <View style={styles.sheetHeader}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.sheetTitle}>{title}</Text>
+            {subtitle ? <Text style={styles.sheetSubtitle}>{subtitle}</Text> : null}
+          </View>
+          <IconButton icon={X} label="Close" onPress={onClose} />
+        </View>
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.sheetScrollContent}
+        >
+          {children}
+        </ScrollView>
+      </KeyboardAvoidingView>
+      </Animated.View>
+    </View>
+  );
+}
+
+function Field({
+  label,
+  placeholder,
+  keyboardType,
+  multiline = false,
+  secureTextEntry = false,
+  value,
+  onChangeText,
+}: {
+  label: string;
+  placeholder: string;
+  keyboardType?: 'email-address' | 'number-pad' | 'default';
+  multiline?: boolean;
+  secureTextEntry?: boolean;
+  value?: string;
+  onChangeText?: (value: string) => void;
+}) {
+  return (
+    <View style={styles.field}>
+      <Text style={styles.fieldLabel}>{label}</Text>
+      <TextInput
+        placeholder={placeholder}
+        placeholderTextColor={colors.muted}
+        keyboardType={keyboardType}
+        multiline={multiline}
+        secureTextEntry={secureTextEntry}
+        value={value}
+        onChangeText={onChangeText}
+        style={[styles.fieldInput, multiline && styles.fieldInputMultiline]}
+      />
+    </View>
+  );
+}
+
+function AppSheet({
+  sheet,
+  person,
+  onClose,
+  onSuccess,
+  onOpen,
+  onCreateEvent,
+  onCreateAlbum,
+  onJoinEvent,
+  personPhotos,
+  onOpenPersonGallery,
+  backendEvent,
+  galleryTitle,
+  galleryPhotos,
+  favoritePhotoIds,
+  onToggleFavorite,
+}: {
+  sheet: Sheet;
+  person: Person | null;
+  onClose: () => void;
+  onSuccess: (message: string) => void;
+  onOpen: (sheet: Sheet) => void;
+  onCreateEvent: (name: string, date: string) => Promise<void>;
+  onCreateAlbum: (name: string, description: string) => Promise<void>;
+  onJoinEvent: (eventCode: string) => Promise<void>;
+  personPhotos: ApiPhoto[];
+  onOpenPersonGallery: () => void;
+  backendEvent: ApiEvent | null;
+  galleryTitle: string;
+  galleryPhotos: ApiPhoto[];
+  favoritePhotoIds: string[];
+  onToggleFavorite: (photoId: string) => Promise<void>;
+}) {
+  const [eventName, setEventName] = useState('');
+  const [eventDate, setEventDate] = useState('');
+  const [eventCode, setEventCode] = useState('');
+  const [albumName, setAlbumName] = useState('');
+  const [albumDescription, setAlbumDescription] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [selectedGalleryPhoto, setSelectedGalleryPhoto] = useState<ApiPhoto | null>(null);
+
+  useEffect(() => {
+    if (sheet !== 'gallery') {
+      setSelectedGalleryPhoto(null);
+      return;
+    }
+    setSelectedGalleryPhoto(galleryPhotos.length === 1 ? galleryPhotos[0] : null);
+  }, [sheet, galleryPhotos]);
+
+  if (!sheet) return null;
+
+  const submit = (message: string) => onSuccess(message);
+
+  let content: ReactNode = null;
+  let title = '';
+  let subtitle: string | undefined;
+
+  if (sheet === 'events') {
+    title = 'Your events';
+    subtitle = 'Switch collections or start a new one.';
+    content = (
+      <View>
+        <View style={styles.selectedEvent}>
+          <PhotoMosaic compact />
+          <View style={styles.selectedEventInfo}>
+            <Text style={styles.selectedEventTitle}>Maya & Alex’s wedding</Text>
+            <Text style={styles.selectedEventMeta}>1,248 photos · 18 people</Text>
+            <View style={styles.selectedPill}>
+              <Check size={12} color={colors.tealDark} />
+              <Text style={styles.selectedPillText}>Active event</Text>
+            </View>
+          </View>
+        </View>
+        <Button icon={Plus} onPress={() => onOpen('createEvent')}>
+          Create new event
+        </Button>
+        <View style={{ height: 10 }} />
+        <Button variant="secondary" icon={QrCode} onPress={() => onOpen('join')}>
+          Join with invite code
+        </Button>
+      </View>
+    );
+  }
+
+  if (sheet === 'createEvent') {
+    title = 'Create an event';
+    subtitle = 'A private space for one celebration.';
+    content = (
+      <View>
+        <Field
+          label="Event name"
+          placeholder="e.g. Maya & Alex’s wedding"
+          value={eventName}
+          onChangeText={setEventName}
+        />
+        <View style={styles.fieldRow}>
+          <View style={{ flex: 1 }}>
+            <Field
+              label="Date"
+              placeholder="DD/MM/YYYY"
+              value={eventDate}
+              onChangeText={setEventDate}
+            />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Field label="Invite code" placeholder="Auto-generated" />
+          </View>
+        </View>
+        <Pressable style={styles.uploadBox}>
+          <ImagePlus size={28} color={colors.teal} />
+          <Text style={styles.uploadTitle}>Choose photo folder</Text>
+          <Text style={styles.uploadText}>Photos stay on this device</Text>
+        </Pressable>
+        <Button
+          onPress={async () => {
+            if (!eventName.trim()) return;
+            setSubmitting(true);
+            try {
+              await onCreateEvent(eventName, eventDate);
+              setEventName('');
+              setEventDate('');
+            } finally {
+              setSubmitting(false);
+            }
+          }}
+          disabled={submitting}
+        >
+          {submitting ? 'Creating…' : 'Create event'}
+        </Button>
+      </View>
+    );
+  }
+
+  if (sheet === 'join') {
+    title = 'Receive photos';
+    subtitle = 'Enter the event code from QuackSort Desktop to receive and sync the collection.';
+    content = (
+      <View>
+        <View style={styles.codeIcon}>
+          <QrCode size={30} color={colors.tealDark} />
+        </View>
+        <Field
+          label="Event code"
+          placeholder="ACCURACY"
+          value={eventCode}
+          onChangeText={(value) => setEventCode(value.toUpperCase())}
+        />
+        <Button
+          icon={Link2}
+          disabled={submitting}
+          onPress={async () => {
+            if (!eventCode.trim()) return;
+            setSubmitting(true);
+            try {
+              await onJoinEvent(eventCode.trim());
+              setEventCode('');
+            } finally {
+              setSubmitting(false);
+            }
+          }}
+        >
+          {submitting ? 'Syncing…' : 'Connect & sync'}
+        </Button>
+      </View>
+    );
+  }
+
+  if (sheet === 'enroll') {
+    title = 'Enroll a person';
+    subtitle = 'A clear selfie helps QuackSort find the right photos.';
+    content = (
+      <View>
+        <View style={styles.selfieRow}>
+          <View style={styles.selfiePreview}>
+            <CircleUserRound size={34} color={colors.teal} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.selfieTitle}>Add a face photo</Text>
+            <Text style={styles.selfieText}>Use a front-facing photo in good light.</Text>
+          </View>
+        </View>
+        <View style={styles.uploadChoices}>
+          <Button variant="secondary" icon={Camera} onPress={() => {}}>
+            Camera
+          </Button>
+          <Button variant="secondary" icon={Upload} onPress={() => {}}>
+            Gallery
+          </Button>
+        </View>
+        <View style={styles.fieldRow}>
+          <View style={{ flex: 1 }}>
+            <Field label="First name" placeholder="Maya" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Field label="Last name" placeholder="Patel" />
+          </View>
+        </View>
+        <Field label="Email (optional)" placeholder="maya@example.com" keyboardType="email-address" />
+        <Button icon={UserPlus} onPress={() => submit('Maya’s enrollment saved')}>
+          Add to event
+        </Button>
+      </View>
+    );
+  }
+
+  if (sheet === 'person' && person) {
+    title = person.name;
+    subtitle = `${person.photos} photos · ${person.confidence}% cohesion`;
+    content = (
+      <View>
+        <View style={styles.personSheetTop}>
+          <Avatar person={person} size={82} />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.personSheetLabel}>Personal gallery</Text>
+            <Text style={styles.personSheetText}>
+              Photos of {person.name} and nearby connections.
+            </Text>
+          </View>
+        </View>
+        {personPhotos.length ? (
+          <View style={styles.personPhotoGrid}>
+            {personPhotos.slice(0, 6).map((photo) => (
+              <Pressable
+                key={photo.id}
+                accessibilityRole="button"
+                accessibilityLabel={`Open ${photo.original_name}`}
+                onPress={onOpenPersonGallery}
+                style={({ pressed }) => [styles.personPhotoTile, pressed && styles.pressed]}
+              >
+                <SmartImage
+                  source={{ uri: absoluteApiUrl(photo.thumbnail_url) }}
+                  style={styles.personPhotoImage}
+                  resizeMode="cover"
+                />
+              </Pressable>
+            ))}
+          </View>
+        ) : (
+          <View style={styles.personPhotosLoading}>
+            <Images size={28} color={colors.muted} />
+            <Text style={styles.personPhotosLoadingText}>Loading this person’s photos…</Text>
+          </View>
+        )}
+        <View style={styles.personTags}>
+          <View style={styles.personTag}>
+            <Text style={styles.personTagText}>{person.photos} matched photos</Text>
+          </View>
+          <View style={styles.personTag}>
+            <Text style={styles.personTagText}>{person.confidence}% cohesion</Text>
+          </View>
+        </View>
+        <Button icon={Send} onPress={() => onOpen('share')}>
+          Share this gallery
+        </Button>
+      </View>
+    );
+  }
+
+  if (sheet === 'groups') {
+    title = 'Group cards';
+    subtitle = 'Collections of everyone found in the same frame.';
+    content = (
+      <View>
+        <View style={styles.groupCard}>
+          <PhotoMosaic compact />
+          <View style={styles.groupCardInfo}>
+            <Text style={styles.groupCardTitle}>The wedding party</Text>
+            <Text style={styles.groupCardMeta}>8 people · 64 photos</Text>
+            <View style={styles.groupAvatars}>
+              {people.slice(0, 5).map((groupPerson, index) => (
+                <View key={groupPerson.id} style={{ marginLeft: index ? -10 : 0 }}>
+                  <Avatar person={groupPerson} size={34} />
+                </View>
+              ))}
+            </View>
+          </View>
+        </View>
+        <View style={styles.groupCard}>
+          <LinearGradient colors={['#FFE9B0', '#E1F0EA']} style={styles.groupThumb}>
+            <HeartHandshake size={32} color={colors.teal} />
+          </LinearGradient>
+          <View style={styles.groupCardInfo}>
+            <Text style={styles.groupCardTitle}>College friends</Text>
+            <Text style={styles.groupCardMeta}>5 people · 28 photos</Text>
+          </View>
+        </View>
+      </View>
+    );
+  }
+
+  if (sheet === 'notifications') {
+    title = 'Notifications';
+    subtitle = 'The latest from your active event.';
+    content = (
+      <View style={styles.notificationList}>
+        {backendEvent ? (
+          <>
+            <View style={styles.notificationRow}>
+              <View style={[styles.activityIcon, { backgroundColor: colors.yellowSoft }]}>
+                <Sparkles size={18} color={colors.tealDark} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.activityTitle}>
+                  {backendEvent.sorted_photo_count}/{backendEvent.photo_count} photos sorted
+                </Text>
+                <Text style={styles.activityMeta}>
+                  Event {backendEvent.invite_code} · {backendEvent.people_count} people found
+                </Text>
+              </View>
+              <Text style={styles.activityTime}>Latest</Text>
+            </View>
+            <View style={[styles.notificationRow, styles.rowBorder]}>
+              <View style={[styles.activityIcon, { backgroundColor: colors.tealSoft }]}>
+                <CircleUserRound size={18} color={colors.tealDark} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.activityTitle}>{backendEvent.face_count} faces detected</Text>
+                <Text style={styles.activityMeta}>Ambiguous faces remain anonymous</Text>
+              </View>
+              <Text style={styles.activityTime}>Sorted</Text>
+            </View>
+          </>
+        ) : null}
+        <View style={styles.notificationEmpty}>
+          <Check size={17} color={colors.teal} />
+          <Text style={styles.notificationEmptyText}>You’re all caught up.</Text>
+        </View>
+      </View>
+    );
+  }
+
+  if (sheet === 'gallery') {
+    title = selectedGalleryPhoto ? selectedGalleryPhoto.original_name : galleryTitle;
+    subtitle = selectedGalleryPhoto
+      ? `${selectedGalleryPhoto.face_count} faces · Quality ${Math.round((selectedGalleryPhoto.raw_quality.total_score || 0) * 100)}`
+      : `${galleryPhotos.length} photos ranked by the QuackSort quality score.`;
+    content = (
+      <View>
+        {selectedGalleryPhoto ? (
+          <View>
+            <SmartImage
+              source={{ uri: absoluteApiUrl(selectedGalleryPhoto.thumbnail_url) }}
+              style={styles.galleryHeroImage}
+              resizeMode="contain"
+            />
+            <Button
+              variant="secondary"
+              icon={ArrowLeft}
+              onPress={
+                galleryPhotos.length === 1
+                  ? onClose
+                  : () => setSelectedGalleryPhoto(null)
+              }
+            >
+              {galleryPhotos.length === 1 ? 'Close photo' : 'Back to all photos'}
+            </Button>
+            <View style={{ height: 10 }} />
+            <Button
+              icon={favoritePhotoIds.includes(selectedGalleryPhoto.id) ? Check : HeartHandshake}
+              onPress={() => void onToggleFavorite(selectedGalleryPhoto.id)}
+            >
+              {favoritePhotoIds.includes(selectedGalleryPhoto.id)
+                ? 'Saved to favorites'
+                : 'Add to favorites'}
+            </Button>
+          </View>
+        ) : (
+          <View style={styles.galleryGrid}>
+            {galleryPhotos.map((photo) => (
+              <Pressable
+                key={photo.id}
+                accessibilityRole="button"
+                accessibilityLabel={`Open ${photo.original_name}`}
+                onPress={() => setSelectedGalleryPhoto(photo)}
+                style={({ pressed }) => [styles.galleryTile, pressed && styles.pressed]}
+              >
+                <SmartImage
+                  source={{ uri: absoluteApiUrl(photo.thumbnail_url) }}
+                  style={styles.galleryImage}
+                  resizeMode="cover"
+                />
+                <View style={styles.galleryScore}>
+                  <Sparkles size={11} color={colors.yellow} />
+                  <Text style={styles.galleryScoreText}>
+                    {Math.round((photo.raw_quality.total_score || 0) * 100)}
+                  </Text>
+                </View>
+              </Pressable>
+            ))}
+          </View>
+        )}
+        {!galleryPhotos.length ? (
+          <View style={styles.emptyState}>
+            <Images size={28} color={colors.muted} />
+            <Text style={styles.emptyTitle}>No photos in this album yet</Text>
+            <Text style={styles.emptyText}>Create another collection with broader quality filters.</Text>
+          </View>
+        ) : null}
+      </View>
+    );
+  }
+
+  if (sheet === 'privacy') {
+    title = 'The QuackSort promise';
+    subtitle = 'Your memories stay on your device unless you deliberately share them.';
+    content = (
+      <View>
+        <LinearGradient colors={['#12303A', '#1F6F78']} style={styles.privacyBrandCard}>
+          <View style={styles.privacyBrandDuck}>
+            <Image source={brandDuck} style={styles.privacyBrandDuckImage} resizeMode="contain" />
+          </View>
+          <Text style={styles.privacyBrandTitle}>Your photos. Your rules.</Text>
+          <Text style={styles.privacyBrandText}>
+            QuackSort sorts locally, keeps original identities private, and never uploads a
+            photo just to organize it.
+          </Text>
+        </LinearGradient>
+        {[
+          { icon: LockKeyhole, title: 'Local by default', text: 'Sorting and generated data stay inside this event workspace.' },
+          { icon: UserPlus, title: 'Identity is deliberate', text: 'Names only appear after an enrollment match; ambiguous faces remain anonymous.' },
+          { icon: Share2, title: 'Sharing is a choice', text: 'A private link or export includes only the selection you choose.' },
+        ].map(({ icon: Icon, title: promiseTitle, text }) => (
+          <View key={promiseTitle} style={styles.privacyPromise}>
+            <View style={styles.privacyPromiseIcon}>
+              <Icon size={20} color={colors.teal} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.privacyPromiseTitle}>{promiseTitle}</Text>
+              <Text style={styles.privacyPromiseText}>{text}</Text>
+            </View>
+          </View>
+        ))}
+      </View>
+    );
+  }
+
+  if (sheet === 'createAlbum') {
+    title = 'Create an album';
+    subtitle = 'Make a focused collection from your sorted event photos.';
+    content = (
+      <View>
+        <View style={styles.albumPreview}>
+          <PhotoMosaic compact />
+          <View style={styles.albumPreviewBadge}>
+            <Images size={14} color={colors.white} />
+            <Text style={styles.albumPreviewBadgeText}>Choose photos next</Text>
+          </View>
+        </View>
+        <Field
+          label="Album name"
+          placeholder="e.g. Best of the wedding"
+          value={albumName}
+          onChangeText={setAlbumName}
+        />
+        <Field
+          label="Description (optional)"
+          placeholder="A note for this collection"
+          multiline
+          value={albumDescription}
+          onChangeText={setAlbumDescription}
+        />
+        <Button
+          icon={FolderHeart}
+          onPress={async () => {
+            if (!albumName.trim()) return;
+            setSubmitting(true);
+            try {
+              await onCreateAlbum(albumName, albumDescription);
+              setAlbumName('');
+              setAlbumDescription('');
+            } finally {
+              setSubmitting(false);
+            }
+          }}
+          disabled={submitting}
+        >
+          {submitting ? 'Creating…' : 'Create album'}
+        </Button>
+      </View>
+    );
+  }
+
+  if (sheet === 'share') {
+    title = 'Share securely';
+    subtitle = 'Choose who gets access. QuackSort shares only this selection.';
+    content = (
+      <View>
+        <View style={styles.sharePersonBanner}>
+          <View style={styles.shareLock}>
+            <ShieldCheck size={24} color={colors.teal} />
+          </View>
+          <View>
+            <Text style={styles.sharePersonTitle}>Maya’s wedding photos</Text>
+            <Text style={styles.sharePersonMeta}>86 photos · Private link</Text>
+          </View>
+        </View>
+        <Pressable style={styles.optionRow}>
+          <View style={styles.optionIcon}>
+            <Link2 size={19} color={colors.teal} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.optionTitle}>Copy private link</Text>
+            <Text style={styles.optionText}>Anyone with the link</Text>
+          </View>
+          <Check size={18} color={colors.teal} />
+        </Pressable>
+        <Pressable style={styles.optionRow}>
+          <View style={styles.optionIcon}>
+            <Archive size={19} color={colors.teal} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.optionTitle}>Export as ZIP</Text>
+            <Text style={styles.optionText}>Save a copy to this device</Text>
+          </View>
+          <ChevronRight size={18} color={colors.muted} />
+        </Pressable>
+        <Button icon={Send} onPress={() => submit('Private link copied')}>
+          Share now
+        </Button>
+      </View>
+    );
+  }
+
+  return (
+    <Modal transparent visible animationType="slide" onRequestClose={onClose}>
+      <SheetShell title={title} subtitle={subtitle} onClose={onClose}>
+        {content}
+      </SheetShell>
+    </Modal>
+  );
+}
 
 export default function App() {
+  const [screen, setScreen] = useState<Screen>('home');
+  const [sheet, setSheet] = useState<Sheet>(null);
+  const [selectedPerson, setSelectedPerson] = useState<Person | null>(null);
+  const [personPhotos, setPersonPhotos] = useState<ApiPhoto[]>([]);
+  const [toast, setToast] = useState('');
+  const [serverOnline, setServerOnline] = useState(false);
+  const [backendEvent, setBackendEvent] = useState<ApiEvent | null>(null);
+  const [backendPeople, setBackendPeople] = useState<Person[] | null>(null);
+  const [backendAlbums, setBackendAlbums] = useState<ApiAlbum[] | null>(null);
+  const [backendPhotos, setBackendPhotos] = useState<ApiPhoto[] | null>(null);
+  const [galleryTitle, setGalleryTitle] = useState('Best of this event');
+  const [galleryPhotos, setGalleryPhotos] = useState<ApiPhoto[]>([]);
+  const [syncRevision, setSyncRevision] = useState('');
+  const [favoritePhotoIds, setFavoritePhotoIds] = useState<string[]>([]);
+  const fade = useRef(new Animated.Value(1)).current;
+  const translate = useRef(new Animated.Value(0)).current;
+
+  const changeScreen = (next: Screen) => {
+    if (next === screen) return;
+    appTap();
+    Animated.parallel([
+      Animated.timing(fade, { toValue: 0, duration: 110, useNativeDriver: nativeAnimations }),
+      Animated.timing(translate, {
+        toValue: 8,
+        duration: 110,
+        useNativeDriver: nativeAnimations,
+      }),
+    ]).start(() => {
+      setScreen(next);
+      translate.setValue(8);
+      Animated.parallel([
+        Animated.timing(fade, {
+          toValue: 1,
+          duration: 180,
+          useNativeDriver: nativeAnimations,
+        }),
+        Animated.timing(translate, {
+          toValue: 0,
+          duration: 180,
+          useNativeDriver: nativeAnimations,
+        }),
+      ]).start();
+    });
+  };
+
+  const showSuccess = useCallback((message: string) => {
+    setSheet(null);
+    setToast(message);
+    setTimeout(() => setToast(''), 2600);
+  }, []);
+
+  const refreshBackend = useCallback(async () => {
+    if (!serverOnline || !backendEvent) return;
+    const [apiPeople, apiAlbums, apiPhotos, events] = await Promise.all([
+      listPeople(backendEvent.id),
+      listAlbums(backendEvent.id),
+      listPhotos(backendEvent.id),
+      listEvents(),
+    ]);
+    const active = events.find((event) => event.id === backendEvent.id);
+    if (active) setBackendEvent(active);
+    setBackendPeople(
+      apiPeople.map((person, index) => ({
+        id: String(person.id),
+        name: person.name,
+        initials:
+          person.name
+            .split(' ')
+            .map((part) => part[0])
+            .join('')
+            .slice(0, 2)
+            .toUpperCase() || `P${person.id}`,
+        photos: person.photo_count,
+        confidence: Math.max(0, Math.round((1 - person.cluster_radius) * 100)),
+        color: people[index % people.length].color,
+        avatarUrl: absoluteApiUrl(person.avatar_url),
+      })),
+    );
+    setBackendAlbums(apiAlbums);
+    setBackendPhotos(apiPhotos);
+    setFavoritePhotoIds(
+      apiPhotos.filter((photo) => photo.is_favorite).map((photo) => photo.id),
+    );
+  }, [backendEvent?.id, serverOnline]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const connect = async () => {
+      const online = await healthCheck();
+      if (cancelled || !online) return;
+      const events = await listEvents();
+      if (cancelled) return;
+      setServerOnline(true);
+      if (events[0]) setBackendEvent(events[0]);
+    };
+    void connect();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!serverOnline || !backendEvent) return;
+    void refreshBackend();
+    void getSyncManifest(backendEvent.id).then((manifest) =>
+      setSyncRevision(manifest.revision),
+    );
+  }, [backendEvent?.id, refreshBackend, serverOnline]);
+
+  useEffect(() => {
+    if (!serverOnline || !backendEvent) return;
+    const timer = setInterval(() => {
+      void getSyncManifest(backendEvent.id)
+        .then((manifest) => {
+          if (syncRevision && manifest.revision !== syncRevision) {
+            setSyncRevision(manifest.revision);
+            void refreshBackend();
+          }
+        })
+        .catch(() => undefined);
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [backendEvent?.id, refreshBackend, serverOnline, syncRevision]);
+
+  const handleCreateEvent = useCallback(
+    async (name: string, date: string) => {
+      if (!serverOnline) {
+        showSuccess('Demo event created locally');
+        return;
+      }
+      const event = await createBackendEvent(name, date);
+      setBackendEvent(event);
+      setBackendPeople(null);
+      setBackendAlbums(null);
+      setBackendPhotos(null);
+      showSuccess('Event created');
+    },
+    [serverOnline, showSuccess],
+  );
+
+  const handleCreateAlbum = useCallback(
+    async (name: string, description: string) => {
+      if (!serverOnline || !backendEvent) {
+        showSuccess('Demo album created locally');
+        return;
+      }
+      await createBackendAlbum(backendEvent.id, {
+        name,
+        description,
+        thresholds: { total_score: 50 },
+      });
+      await refreshBackend();
+      showSuccess('Album created from quality-ranked photos');
+    },
+    [backendEvent, refreshBackend, serverOnline, showSuccess],
+  );
+
+  const handleJoinEvent = useCallback(
+    async (eventCode: string) => {
+      if (!serverOnline) {
+        showSuccess('Start the local QuackSort backend to sync with desktop');
+        return;
+      }
+      const joined = await joinByEventCode(eventCode);
+      setBackendEvent(joined.event);
+      setSyncRevision(joined.manifest.revision);
+      setBackendPeople(null);
+      setBackendAlbums(null);
+      setBackendPhotos(null);
+      showSuccess(`Synced ${joined.event.name}`);
+    },
+    [serverOnline, showSuccess],
+  );
+
+  const toggleFavorite = useCallback(
+    async (photoId: string) => {
+      if (!backendEvent) return;
+      const favorite = !favoritePhotoIds.includes(photoId);
+      const result = await updatePhotoFavorites(
+        backendEvent.id,
+        [photoId],
+        favorite,
+      );
+      setFavoritePhotoIds(result.photo_ids);
+      showSuccess(favorite ? 'Photo saved to favorites' : 'Photo removed from favorites');
+    },
+    [backendEvent, favoritePhotoIds, showSuccess],
+  );
+
+  const openGallery = useCallback(
+    async (albumId?: string) => {
+      if (!backendEvent || !backendPhotos) {
+        setGalleryTitle('Best of this event');
+        setGalleryPhotos([]);
+        setSheet('gallery');
+        return;
+      }
+      if (!albumId) {
+        setGalleryTitle('Best of this event');
+        setGalleryPhotos(backendPhotos);
+        setSheet('gallery');
+        return;
+      }
+      try {
+        const album = await getAlbum(backendEvent.id, albumId);
+        setGalleryTitle(album.name);
+        setGalleryPhotos(album.photos || []);
+        setSheet('gallery');
+      } catch (error) {
+        showSuccess(error instanceof Error ? error.message : 'Could not open album');
+      }
+    },
+    [backendEvent, backendPhotos, showSuccess],
+  );
+
+  const openPhoto = useCallback(
+    (photo: ApiPhoto) => {
+      setGalleryTitle(photo.original_name);
+      setGalleryPhotos([photo]);
+      setSheet('gallery');
+    },
+    [],
+  );
+
+  const openPersonGallery = useCallback(() => {
+    if (!selectedPerson || !personPhotos.length) return;
+    setGalleryTitle(`${selectedPerson.name}’s photos`);
+    setGalleryPhotos(personPhotos);
+    setSheet('gallery');
+  }, [personPhotos, selectedPerson]);
+
   return (
-    <View style={styles.container}>
-      <Text>Open up App.tsx to start working on your app!</Text>
-      <StatusBar style="auto" />
+    <View style={styles.app}>
+      <View style={styles.appFrame}>
+        <StatusBar style="dark" />
+        <AppHeader
+          screen={screen}
+          onBack={() => changeScreen('home')}
+          onShare={() => setSheet('share')}
+          onProfile={() => changeScreen('more')}
+          onNotifications={() => setSheet('notifications')}
+          onBrand={() => setSheet('privacy')}
+          onEvent={() => setSheet('events')}
+        />
+        <Animated.View
+          style={[
+            styles.screen,
+            {
+              opacity: fade,
+              transform: [{ translateY: translate }],
+            },
+          ]}
+        >
+          {screen === 'home' ? (
+            <HomeScreen
+              backendEvent={backendEvent}
+              backendPhotos={backendPhotos}
+              backendPeople={backendPeople}
+              onOpenGallery={() => void openGallery()}
+              onOpenPhoto={openPhoto}
+            />
+          ) : null}
+          {screen === 'sort' ? (
+            <SortScreen
+              eventId={backendEvent?.id || null}
+              eventPhotoCount={backendEvent?.photo_count || 0}
+              backendEvent={backendEvent}
+              backendPhotos={backendPhotos}
+              peopleCount={backendPeople?.length ?? backendEvent?.people_count ?? 0}
+              onRefresh={() => void refreshBackend()}
+              onNotify={showSuccess}
+            />
+          ) : null}
+          {screen === 'people' ? (
+            <PeopleScreen
+              backendPeople={backendPeople}
+              openPerson={(person) => {
+                setSelectedPerson(person);
+                setPersonPhotos([]);
+                setSheet('person');
+                if (backendEvent) {
+                  void listPersonPhotos(backendEvent.id, person.id)
+                    .then(setPersonPhotos)
+                    .catch(() => setPersonPhotos([]));
+                }
+              }}
+            />
+          ) : null}
+          {screen === 'albums' ? (
+            <AlbumsScreen
+              onShare={() => setSheet('share')}
+              onCreate={() => setSheet('createAlbum')}
+              backendAlbums={backendAlbums}
+              backendEvent={backendEvent}
+              backendPhotos={backendPhotos}
+              onOpenGallery={(albumId) => void openGallery(albumId)}
+            />
+          ) : null}
+          {screen === 'more' ? (
+            <MoreScreen openSheet={setSheet} openScreen={changeScreen} />
+          ) : null}
+        </Animated.View>
+        <BottomNav current={screen} onChange={changeScreen} />
+      </View>
+      <AppSheet
+        sheet={sheet}
+        person={selectedPerson}
+        onClose={() => setSheet(null)}
+        onSuccess={showSuccess}
+        onOpen={setSheet}
+        onCreateEvent={handleCreateEvent}
+        onCreateAlbum={handleCreateAlbum}
+        onJoinEvent={handleJoinEvent}
+        personPhotos={personPhotos}
+        onOpenPersonGallery={openPersonGallery}
+        backendEvent={backendEvent}
+        galleryTitle={galleryTitle}
+        galleryPhotos={galleryPhotos}
+        favoritePhotoIds={favoritePhotoIds}
+        onToggleFavorite={toggleFavorite}
+      />
+      {toast ? (
+        <View style={styles.toast}>
+          <Check size={17} color={colors.white} />
+          <Text style={styles.toastText}>{toast}</Text>
+        </View>
+      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  app: {
     flex: 1,
-    backgroundColor: '#fff',
+    backgroundColor: Platform.OS === 'web' ? '#D9E5E2' : colors.canvas,
+    alignItems: 'center',
+  },
+  appFrame: {
+    flex: 1,
+    width: '100%',
+    maxWidth: wideLayout ? 510 : '100%',
+    backgroundColor: colors.canvas,
+    overflow: 'hidden',
+    ...(wideLayout && Platform.OS === 'web'
+      ? { marginVertical: 16, borderRadius: 28, boxShadow: '0 24px 80px rgba(18,48,58,.18)' }
+      : {}),
+  },
+  header: {
+    minHeight: 76,
+    paddingTop: Platform.OS === 'ios' ? 28 : 10,
+    paddingHorizontal: 20,
+    paddingBottom: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: colors.canvas,
+    zIndex: 2,
+  },
+  headerTitle: {
+    fontSize: 19,
+    fontWeight: '800',
+    color: colors.ink,
+  },
+  brandRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  logoFrame: {
+    width: 42,
+    height: 42,
+    borderRadius: 15,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.yellow,
     alignItems: 'center',
     justifyContent: 'center',
+    shadowColor: colors.ink,
+    shadowOpacity: 0.12,
+    shadowRadius: 7,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 4,
+  },
+  logoImage: {
+    width: 48,
+    height: 48,
+  },
+  brandText: {
+    fontSize: 22,
+    fontWeight: '900',
+    letterSpacing: -0.8,
+    color: colors.ink,
+  },
+  brandTagline: {
+    color: colors.muted,
+    fontSize: 9,
+    fontWeight: '800',
+    letterSpacing: 0.7,
+    textTransform: 'uppercase',
+    marginTop: -1,
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+  },
+  iconButton: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.white,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  iconButtonDark: {
+    backgroundColor: colors.ink,
+    borderColor: colors.ink,
+  },
+  notificationIndicator: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: colors.yellow,
+    borderWidth: 1.5,
+    borderColor: colors.white,
+  },
+  profileButton: {
+    width: 42,
+    height: 42,
+    borderRadius: 14,
+    backgroundColor: colors.teal,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  profileText: {
+    color: colors.white,
+    fontWeight: '800',
+    fontSize: 13,
+  },
+  screen: {
+    flex: 1,
+  },
+  scrollContent: {
+    paddingHorizontal: 18,
+    paddingTop: 4,
+    paddingBottom: 118,
+  },
+  screenContent: {
+    paddingHorizontal: 18,
+    paddingTop: 8,
+    paddingBottom: 118,
+  },
+  eventSelector: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 16,
+    padding: 14,
+    backgroundColor: colors.white,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: colors.line,
+    shadowColor: colors.ink,
+    shadowOpacity: 0.05,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 5 },
+    elevation: 2,
+  },
+  eventSelectorText: {
+    flex: 1,
+    paddingRight: 8,
+  },
+  eyebrowRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 4,
+  },
+  liveDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: '#49A77B',
+  },
+  eyebrow: {
+    fontSize: 10,
+    letterSpacing: 1,
+    fontWeight: '800',
+    color: colors.muted,
+  },
+  eventName: {
+    fontSize: 16,
+    color: colors.ink,
+    fontWeight: '800',
+  },
+  privacyBrandCard: {
+    alignItems: 'center',
+    borderRadius: 24,
+    padding: 22,
+    marginBottom: 10,
+  },
+  privacyBrandDuck: {
+    width: 76,
+    height: 76,
+    borderRadius: 26,
+    overflow: 'hidden',
+    backgroundColor: colors.yellow,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 14,
+  },
+  privacyBrandDuckImage: {
+    width: 66,
+    height: 66,
+  },
+  privacyBrandTitle: {
+    color: colors.white,
+    fontSize: 24,
+    fontWeight: '900',
+    letterSpacing: -0.5,
+  },
+  privacyBrandText: {
+    color: 'rgba(255,255,255,.76)',
+    fontSize: 12,
+    lineHeight: 19,
+    textAlign: 'center',
+    marginTop: 7,
+  },
+  privacyPromise: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 14,
+    marginTop: 9,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.white,
+  },
+  privacyPromiseIcon: {
+    width: 42,
+    height: 42,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.tealSoft,
+  },
+  privacyPromiseTitle: {
+    color: colors.ink,
+    fontSize: 13,
+    fontWeight: '900',
+  },
+  privacyPromiseText: {
+    color: colors.muted,
+    fontSize: 11,
+    lineHeight: 16,
+    marginTop: 2,
+  },
+  eventMeta: {
+    fontSize: 12,
+    color: colors.muted,
+    marginTop: 3,
+  },
+  eventCompactMeta: {
+    color: colors.teal,
+    fontSize: 11,
+    fontWeight: '700',
+    marginTop: 3,
+  },
+  eventExpandedDetails: {
+    marginTop: 2,
+  },
+  switchEventButton: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    marginTop: 9,
+  },
+  switchEventButtonText: {
+    color: colors.teal,
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  inlineMetrics: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 9,
+  },
+  inlineMetric: {
+    color: colors.muted,
+    fontSize: 10,
+    fontWeight: '600',
+  },
+  inlineMetricValue: {
+    color: colors.tealDark,
+    fontWeight: '900',
+  },
+  miniAvatars: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  miniAvatarWrap: {
+    borderWidth: 2,
+    borderColor: colors.white,
+    borderRadius: 18,
+  },
+  switcherChevron: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: colors.canvas,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 5,
+  },
+  emptyPeopleBadge: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: colors.canvas,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  heroCard: {
+    minHeight: 292,
+    borderRadius: 25,
+    overflow: 'hidden',
+    backgroundColor: colors.ink,
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
+  homeSortSummary: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+    marginBottom: 14,
+    padding: 13,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.white,
+  },
+  homeSortIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.tealSoft,
+  },
+  homeSortEyebrow: {
+    color: colors.teal,
+    fontSize: 9,
+    letterSpacing: 0.6,
+    fontWeight: '900',
+  },
+  homeSortTitle: {
+    color: colors.ink,
+    fontSize: 14,
+    fontWeight: '900',
+    marginTop: 2,
+  },
+  homeSortMeta: {
+    color: colors.muted,
+    fontSize: 10,
+    marginTop: 2,
+  },
+  homeHeroImage: {
+    width: '100%',
+    height: '100%',
+  },
+  heroGradientOverlay: {
+    position: 'absolute',
+    inset: 0,
+  },
+  heroContent: {
+    position: 'absolute',
+    left: 18,
+    right: 18,
+    bottom: 18,
+  },
+  privacyPill: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderRadius: 20,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    backgroundColor: 'rgba(238,248,245,.92)',
+    marginBottom: 12,
+  },
+  privacyPillText: {
+    color: colors.tealDark,
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  heroKicker: {
+    color: colors.yellowSoft,
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 1.25,
+    marginBottom: 7,
+  },
+  heroTitle: {
+    color: colors.white,
+    maxWidth: 330,
+    fontSize: 29,
+    lineHeight: 31,
+    fontWeight: '900',
+    letterSpacing: -0.8,
+    marginBottom: 17,
+  },
+  statsCard: {
+    marginTop: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-around',
+    paddingVertical: 17,
+    paddingHorizontal: 8,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: 18,
+  },
+  stat: {
+    alignItems: 'center',
+    flex: 1,
+  },
+  statValue: {
+    color: colors.ink,
+    fontWeight: '900',
+    fontSize: 20,
+  },
+  statLabel: {
+    color: colors.muted,
+    fontSize: 11,
+    marginTop: 2,
+  },
+  statDivider: {
+    height: 28,
+    width: 1,
+    backgroundColor: colors.line,
+  },
+  sectionTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 25,
+    marginBottom: 12,
+  },
+  sectionTitle: {
+    color: colors.ink,
+    fontSize: 19,
+    fontWeight: '900',
+    letterSpacing: -0.35,
+  },
+  sectionAction: {
+    color: colors.teal,
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  sectionMeta: {
+    color: colors.muted,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  actionStrip: {
+    gap: 10,
+  },
+  quickAction: {
+    width: 105,
+    paddingVertical: 14,
+    paddingHorizontal: 10,
+    borderRadius: 18,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.line,
+    alignItems: 'center',
+    shadowColor: colors.ink,
+    shadowOpacity: 0.045,
+    shadowRadius: 9,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 1,
+  },
+  quickActionIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 16,
+    backgroundColor: colors.tealSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 9,
+  },
+  quickActionText: {
+    color: colors.ink,
+    fontSize: 12,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+  homePhotoGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  homePhotoTile: {
+    width: '31.1%',
+    aspectRatio: 0.82,
+    borderRadius: 16,
+    overflow: 'hidden',
+    backgroundColor: colors.canvasDark,
+  },
+  homePhotoTileFeatured: {
+    width: '65.4%',
+    aspectRatio: 1.25,
+  },
+  homePhotoPressable: {
+    flex: 1,
+    width: '100%',
+    height: '100%',
+  },
+  homePhotoImage: {
+    width: '100%',
+    height: '100%',
+  },
+  homePhotoScore: {
+    position: 'absolute',
+    right: 6,
+    bottom: 6,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 7,
+    paddingVertical: 4,
+    borderRadius: 9,
+    backgroundColor: 'rgba(18,48,58,.76)',
+  },
+  homePhotoScoreText: {
+    color: colors.white,
+    fontSize: 9,
+    fontWeight: '900',
+  },
+  homePhotoScoreFailed: {
+    backgroundColor: 'rgba(156,60,50,.82)',
+  },
+  sortPrompt: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 12,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: '#E8DDAC',
+    backgroundColor: colors.white,
+    shadowColor: colors.ink,
+    shadowOpacity: 0.04,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 1,
+  },
+  sortPromptArt: {
+    width: 66,
+    height: 78,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  inlineError: {
+    color: '#9C3C32',
+    fontSize: 11,
+    lineHeight: 16,
+    marginTop: 10,
+  },
+  scanLine: {
+    position: 'absolute',
+    left: 10,
+    right: 10,
+    height: 2,
+    borderRadius: 2,
+    backgroundColor: colors.teal,
+    top: 25,
+  },
+  sortPromptContent: {
+    flex: 1,
+  },
+  statusTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  statusTagText: {
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 0.7,
+    color: colors.tealDark,
+  },
+  sortPromptTitle: {
+    color: colors.ink,
+    fontSize: 15,
+    fontWeight: '800',
+    marginTop: 4,
+  },
+  sortPromptText: {
+    color: colors.muted,
+    fontSize: 11,
+    lineHeight: 16,
+    marginTop: 3,
+  },
+  activityCard: {
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: 20,
+    paddingHorizontal: 14,
+  },
+  activityEmpty: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+    padding: 15,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.white,
+  },
+  activityRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+    paddingVertical: 14,
+  },
+  rowBorder: {
+    borderBottomWidth: 1,
+    borderBottomColor: colors.line,
+  },
+  activityIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  activityText: {
+    flex: 1,
+  },
+  activityTitle: {
+    color: colors.ink,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  activityMeta: {
+    color: colors.muted,
+    fontSize: 11,
+    marginTop: 3,
+  },
+  activityTime: {
+    color: colors.muted,
+    fontSize: 10,
+  },
+  pageIntro: {
+    color: colors.muted,
+    fontSize: 14,
+    lineHeight: 21,
+    marginBottom: 16,
+  },
+  sortHero: {
+    borderRadius: 24,
+    padding: 20,
+    marginBottom: 15,
+  },
+  sortHeroTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  glowingOrb: {
+    width: 62,
+    height: 62,
+    borderRadius: 31,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255,201,60,.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,201,60,.38)',
+  },
+  localBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255,255,255,.1)',
+  },
+  localBadgeText: {
+    color: colors.white,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  sortHeroTitle: {
+    color: colors.white,
+    fontWeight: '900',
+    fontSize: 25,
+    letterSpacing: -0.6,
+    marginTop: 20,
+  },
+  sortHeroText: {
+    color: 'rgba(255,255,255,.75)',
+    fontSize: 13,
+    lineHeight: 19,
+    marginTop: 7,
+  },
+  sortCard: {
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.line,
+    padding: 16,
+    borderRadius: 22,
+  },
+  recentSortCard: {
+    marginBottom: 14,
+    padding: 15,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.white,
+  },
+  recentSortHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  recentSortTitle: {
+    color: colors.ink,
+    fontSize: 15,
+    fontWeight: '900',
+    marginTop: 3,
+  },
+  eventCodePill: {
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 13,
+    backgroundColor: colors.yellowSoft,
+    borderWidth: 1,
+    borderColor: '#E8D17A',
+  },
+  eventCodePillText: {
+    color: colors.ink,
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 0.6,
+  },
+  sortMetricGrid: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 13,
+  },
+  sortMetric: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: 10,
+    borderRadius: 14,
+    backgroundColor: colors.canvas,
+  },
+  sortMetricValue: {
+    color: colors.tealDark,
+    fontSize: 15,
+    fontWeight: '900',
+  },
+  sortMetricLabel: {
+    color: colors.muted,
+    fontSize: 9,
+    marginTop: 2,
+  },
+  recentSortMeta: {
+    color: colors.muted,
+    fontSize: 10,
+    marginTop: 10,
+  },
+  sortCardHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 13,
+  },
+  sortSourceMosaic: {
+    height: 108,
+    flexDirection: 'row',
+    gap: 5,
+    overflow: 'hidden',
+    borderRadius: 12,
+  },
+  sortSourceImage: {
+    flex: 1,
+    height: '100%',
+    borderRadius: 10,
+  },
+  sortEmptyPhotos: {
+    height: 108,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 14,
+    backgroundColor: colors.canvasDark,
+  },
+  sortEmptyPhotosText: {
+    color: colors.muted,
+    fontSize: 11,
+    marginTop: 7,
+  },
+  cardEyebrow: {
+    color: colors.muted,
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 0.8,
+  },
+  sortCardTitle: {
+    color: colors.ink,
+    fontSize: 20,
+    fontWeight: '900',
+    marginTop: 3,
+  },
+  photoCountBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 14,
+    backgroundColor: colors.tealSoft,
+  },
+  photoCountText: {
+    color: colors.teal,
+    fontWeight: '800',
+    fontSize: 12,
+  },
+  progressHeader: {
+    marginTop: 16,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  progressPhase: {
+    color: colors.ink,
+    fontWeight: '700',
+    fontSize: 13,
+  },
+  progressPercent: {
+    color: colors.teal,
+    fontWeight: '900',
+    fontSize: 13,
+  },
+  progressTrack: {
+    marginTop: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: colors.line,
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: '100%',
+    backgroundColor: colors.yellow,
+    borderRadius: 4,
+  },
+  sortChecklist: {
+    gap: 7,
+    marginVertical: 15,
+  },
+  checkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    color: colors.muted,
+    fontSize: 12,
+  },
+  processCard: {
+    backgroundColor: colors.white,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: colors.line,
+    paddingHorizontal: 14,
+  },
+  processRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 15,
+    gap: 11,
+  },
+  processIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.tealSoft,
+  },
+  processTitle: {
+    color: colors.ink,
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  processText: {
+    color: colors.muted,
+    fontSize: 11,
+    lineHeight: 16,
+    marginTop: 2,
+  },
+  searchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    height: 49,
+    paddingHorizontal: 14,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: 16,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: 14,
+    color: colors.ink,
+  },
+  filterRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 12,
+    marginBottom: 17,
+  },
+  filterChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 16,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
+  filterChipActive: {
+    backgroundColor: colors.teal,
+    borderColor: colors.teal,
+  },
+  filterChipText: {
+    color: colors.muted,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  filterChipTextActive: {
+    color: colors.white,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  peopleGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  personTile: {
+    width: '48.5%',
+    alignItems: 'center',
+    backgroundColor: colors.white,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: colors.line,
+    paddingVertical: 18,
+    paddingHorizontal: 8,
+    shadowColor: colors.ink,
+    shadowOpacity: 0.04,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 1,
+  },
+  avatar: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: 'rgba(255,255,255,.9)',
+    overflow: 'hidden',
+  },
+  avatarImage: {
+    width: '100%',
+    height: '100%',
+  },
+  galleryHeroImage: {
+    width: '100%',
+    height: 470,
+    borderRadius: 18,
+    backgroundColor: colors.ink,
+    marginBottom: 14,
+  },
+  avatarText: {
+    color: colors.white,
+    fontWeight: '900',
+  },
+  personName: {
+    color: colors.ink,
+    fontWeight: '800',
+    fontSize: 14,
+    marginTop: 10,
+  },
+  personCount: {
+    color: colors.muted,
+    fontSize: 11,
+    marginTop: 3,
+  },
+  personMatch: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 9,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: 11,
+    backgroundColor: colors.tealSoft,
+  },
+  personMatchText: {
+    color: colors.teal,
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  emptyState: {
+    alignItems: 'center',
+    paddingTop: 70,
+  },
+  emptyTitle: {
+    color: colors.ink,
+    fontSize: 17,
+    fontWeight: '800',
+    marginTop: 12,
+  },
+  emptyText: {
+    color: colors.muted,
+    fontSize: 12,
+    marginTop: 4,
+  },
+  albumIntroRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  addRound: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.yellow,
+    borderWidth: 1,
+    borderColor: colors.ink,
+  },
+  featuredAlbum: {
+    height: 220,
+    borderRadius: 24,
+    overflow: 'hidden',
+    shadowColor: colors.ink,
+    shadowOpacity: 0.1,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 7 },
+    elevation: 5,
+  },
+  featuredAlbumImage: {
+    width: '100%',
+    height: '100%',
+  },
+  albumGradient: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 110,
+  },
+  albumGradientContent: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    padding: 18,
+  },
+  featuredAlbumTitle: {
+    color: colors.white,
+    fontSize: 19,
+    fontWeight: '900',
+  },
+  featuredAlbumMeta: {
+    color: 'rgba(255,255,255,.7)',
+    fontSize: 11,
+    marginTop: 3,
+  },
+  rankedPhotoStrip: {
+    gap: 10,
+  },
+  rankedPhotoTile: {
+    width: 126,
+    height: 150,
+    overflow: 'hidden',
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.white,
+  },
+  rankedPhotoImage: {
+    width: '100%',
+    height: '100%',
+  },
+  rankedPhotoShade: {
+    position: 'absolute',
+    inset: 0,
+    justifyContent: 'flex-end',
+    alignItems: 'flex-start',
+    padding: 9,
+  },
+  rankedPhotoScore: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: 10,
+    backgroundColor: 'rgba(18,48,58,.78)',
+  },
+  rankedPhotoScoreText: {
+    color: colors.white,
+    fontSize: 10,
+    fontWeight: '900',
+  },
+  whiteIconCircle: {
+    width: 37,
+    height: 37,
+    borderRadius: 19,
+    backgroundColor: colors.white,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  albumGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 12,
+  },
+  albumTile: {
+    width: '47.9%',
+    marginBottom: 3,
+  },
+  albumCover: {
+    height: 125,
+    borderRadius: 18,
+    overflow: 'hidden',
+    backgroundColor: colors.canvasDark,
+  },
+  albumCoverImage: {
+    width: '100%',
+    height: '100%',
+  },
+  albumCoverPlaceholder: {
+    width: '100%',
+    height: '100%',
+  },
+  albumCoverPeople: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+    flex: 1,
+  },
+  albumPersonOne: {
+    width: 52,
+    height: 78,
+    borderRadius: 26,
+    backgroundColor: 'rgba(18,48,58,.75)',
+    transform: [{ rotate: '-8deg' }],
+  },
+  albumPersonTwo: {
+    width: 56,
+    height: 92,
+    borderRadius: 28,
+    marginLeft: -6,
+    backgroundColor: 'rgba(31,111,120,.75)',
+    transform: [{ rotate: '8deg' }],
+  },
+  albumPhotoCount: {
+    position: 'absolute',
+    right: 8,
+    bottom: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    alignSelf: 'flex-end',
+    paddingHorizontal: 7,
+    paddingVertical: 5,
+    borderRadius: 10,
+    backgroundColor: 'rgba(18,48,58,.65)',
+  },
+  albumPhotoCountText: {
+    color: colors.white,
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  albumName: {
+    color: colors.ink,
+    fontSize: 13,
+    fontWeight: '800',
+    marginTop: 9,
+  },
+  albumMeta: {
+    color: colors.muted,
+    fontSize: 11,
+    marginTop: 2,
+  },
+  shareBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 24,
+    padding: 14,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.white,
+  },
+  shareBannerIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.tealSoft,
+  },
+  shareBannerTitle: {
+    color: colors.ink,
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  shareBannerText: {
+    color: colors.muted,
+    fontSize: 11,
+    lineHeight: 15,
+    marginTop: 3,
+  },
+  profileHero: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    borderRadius: 22,
+    padding: 17,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
+  profileName: {
+    color: colors.ink,
+    fontSize: 17,
+    fontWeight: '900',
+  },
+  profileMeta: {
+    color: colors.muted,
+    fontSize: 12,
+    marginTop: 4,
+  },
+  toolList: {
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: 20,
+    paddingHorizontal: 14,
+  },
+  toolRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 14,
+  },
+  toolIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 14,
+    backgroundColor: colors.tealSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  toolTitle: {
+    color: colors.ink,
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  toolSubtitle: {
+    color: colors.muted,
+    fontSize: 11,
+    marginTop: 2,
+  },
+  syncCard: {
+    borderRadius: 24,
+    marginTop: 22,
+    padding: 21,
+  },
+  syncIcon: {
+    width: 46,
+    height: 46,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255,201,60,.12)',
+    marginBottom: 17,
+  },
+  syncCardTitle: {
+    color: colors.white,
+    fontSize: 20,
+    fontWeight: '900',
+  },
+  syncCardText: {
+    color: 'rgba(255,255,255,.74)',
+    fontSize: 12,
+    lineHeight: 19,
+    marginTop: 7,
+  },
+  bottomNavWrap: {
+    position: 'absolute',
+    left: 12,
+    right: 12,
+    bottom: Platform.OS === 'ios' ? 18 : 10,
+  },
+  bottomNav: {
+    height: 76,
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 24,
+    backgroundColor: 'rgba(255,255,255,.97)',
+    borderWidth: 1,
+    borderColor: colors.line,
+    paddingHorizontal: 8,
+    shadowColor: colors.ink,
+    shadowOpacity: 0.14,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 10,
+  },
+  navItem: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    height: '100%',
+  },
+  navItemSort: {
+    marginTop: -28,
+  },
+  navIcon: {
+    width: 34,
+    height: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 12,
+    marginBottom: 1,
+  },
+  navIconSort: {
+    width: 60,
+    height: 60,
+    borderRadius: 23,
+    backgroundColor: colors.yellow,
+    borderWidth: 2,
+    borderColor: colors.ink,
+    shadowColor: colors.ink,
+    shadowOpacity: 0.18,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 5 },
+    elevation: 8,
+    overflow: 'hidden',
+  },
+  navDuck: {
+    width: 51,
+    height: 51,
+  },
+  activeNavDot: {
+    position: 'absolute',
+    bottom: -5,
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: colors.teal,
+  },
+  navLabel: {
+    color: colors.muted,
+    fontSize: 10,
+    fontWeight: '600',
+    marginTop: 3,
+  },
+  navLabelActive: {
+    color: colors.ink,
+    fontWeight: '900',
+  },
+  navLabelSort: {
+    marginTop: 4,
+  },
+  modalRoot: {
+    flex: 1,
+    justifyContent: 'flex-end',
+  },
+  modalBackdrop: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(18,48,58,.52)',
+  },
+  sheetAnimated: {
+    width: '100%',
+    maxWidth: wideLayout ? 560 : '100%',
+    height: '88%',
+    alignSelf: 'center',
+  },
+  sheet: {
+    height: '100%',
+    maxHeight: '100%',
+    width: '100%',
+    maxWidth: wideLayout ? 560 : '100%',
+    alignSelf: 'center',
+    backgroundColor: colors.canvas,
+    borderTopLeftRadius: 30,
+    borderTopRightRadius: 30,
+    paddingHorizontal: 20,
+    paddingBottom: Platform.OS === 'ios' ? 34 : 24,
+  },
+  sheetScrollContent: {
+    paddingBottom: 4,
+  },
+  sheetHandle: {
+    width: 42,
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: colors.lineStrong,
+    alignSelf: 'center',
+    marginTop: 10,
+    marginBottom: 11,
+  },
+  sheetHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 18,
+  },
+  sheetTitle: {
+    color: colors.ink,
+    fontSize: 23,
+    fontWeight: '900',
+    letterSpacing: -0.6,
+  },
+  sheetSubtitle: {
+    color: colors.muted,
+    fontSize: 12,
+    lineHeight: 17,
+    marginTop: 4,
+    paddingRight: 8,
+  },
+  selectedEvent: {
+    backgroundColor: colors.white,
+    padding: 12,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: colors.line,
+    marginBottom: 14,
+  },
+  selectedEventInfo: {
+    paddingTop: 12,
+    paddingHorizontal: 3,
+  },
+  selectedEventTitle: {
+    color: colors.ink,
+    fontWeight: '900',
+    fontSize: 16,
+  },
+  selectedEventMeta: {
+    color: colors.muted,
+    fontSize: 11,
+    marginTop: 3,
+  },
+  selectedPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    alignSelf: 'flex-start',
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: 10,
+    backgroundColor: colors.tealSoft,
+    marginTop: 10,
+  },
+  selectedPillText: {
+    color: colors.tealDark,
+    fontWeight: '800',
+    fontSize: 10,
+  },
+  field: {
+    marginBottom: 14,
+  },
+  fieldLabel: {
+    color: colors.ink,
+    fontSize: 12,
+    fontWeight: '800',
+    marginBottom: 7,
+  },
+  fieldInput: {
+    minHeight: 49,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.white,
+    color: colors.ink,
+    paddingHorizontal: 14,
+    fontSize: 14,
+  },
+  fieldInputMultiline: {
+    height: 90,
+    textAlignVertical: 'top',
+    paddingTop: 12,
+  },
+  fieldRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  uploadBox: {
+    alignItems: 'center',
+    paddingVertical: 24,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: colors.teal,
+    borderRadius: 18,
+    marginBottom: 18,
+    backgroundColor: colors.tealSoft,
+  },
+  uploadTitle: {
+    color: colors.tealDark,
+    fontSize: 14,
+    fontWeight: '800',
+    marginTop: 9,
+  },
+  uploadText: {
+    color: colors.muted,
+    fontSize: 11,
+    marginTop: 3,
+  },
+  codeIcon: {
+    width: 66,
+    height: 66,
+    borderRadius: 22,
+    backgroundColor: colors.yellowSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+    alignSelf: 'center',
+    marginBottom: 20,
+  },
+  selfieRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 13,
+    marginBottom: 14,
+  },
+  selfiePreview: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: colors.tealSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  selfieTitle: {
+    color: colors.ink,
+    fontWeight: '800',
+    fontSize: 14,
+  },
+  selfieText: {
+    color: colors.muted,
+    fontSize: 11,
+    lineHeight: 16,
+    marginTop: 3,
+  },
+  uploadChoices: {
+    flexDirection: 'row',
+    gap: 10,
+    marginBottom: 8,
+  },
+  personSheetTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 16,
+    marginBottom: 15,
+  },
+  personSheetLabel: {
+    color: colors.ink,
+    fontSize: 17,
+    fontWeight: '900',
+  },
+  personSheetText: {
+    color: colors.muted,
+    fontSize: 12,
+    lineHeight: 18,
+    marginTop: 4,
+  },
+  personPhotoGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 7,
+  },
+  personPhotoTile: {
+    width: '31.8%',
+    aspectRatio: 0.92,
+    borderRadius: 14,
+    overflow: 'hidden',
+    backgroundColor: colors.canvasDark,
+  },
+  personPhotoImage: {
+    width: '100%',
+    height: '100%',
+  },
+  personPhotosLoading: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 110,
+    borderRadius: 18,
+    backgroundColor: colors.canvasDark,
+  },
+  personPhotosLoadingText: {
+    color: colors.muted,
+    fontSize: 11,
+    marginTop: 7,
+  },
+  personTags: {
+    flexDirection: 'row',
+    gap: 8,
+    marginVertical: 14,
+  },
+  personTag: {
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: 13,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
+  personTagText: {
+    color: colors.teal,
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  groupCard: {
+    backgroundColor: colors.white,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: colors.line,
+    padding: 11,
+    marginBottom: 12,
+    overflow: 'hidden',
+  },
+  groupThumb: {
+    height: 110,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  groupCardInfo: {
+    padding: 10,
+  },
+  groupCardTitle: {
+    color: colors.ink,
+    fontSize: 16,
+    fontWeight: '900',
+  },
+  groupCardMeta: {
+    color: colors.muted,
+    fontSize: 11,
+    marginTop: 3,
+  },
+  groupAvatars: {
+    flexDirection: 'row',
+    marginTop: 11,
+  },
+  notificationList: {
+    paddingHorizontal: 14,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.white,
+  },
+  notificationRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+    paddingVertical: 15,
+  },
+  notificationEmpty: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 7,
+    paddingVertical: 17,
+    borderTopWidth: 1,
+    borderTopColor: colors.line,
+  },
+  notificationEmptyText: {
+    color: colors.teal,
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  albumPreview: {
+    marginBottom: 15,
+    padding: 11,
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: 20,
+    backgroundColor: colors.white,
+  },
+  albumPreviewBadge: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    marginTop: 10,
+    paddingHorizontal: 9,
+    paddingVertical: 6,
+    borderRadius: 12,
+    backgroundColor: colors.teal,
+  },
+  albumPreviewBadgeText: {
+    color: colors.white,
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  galleryGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 9,
+  },
+  galleryTile: {
+    width: '48.5%',
+    aspectRatio: 0.92,
+    borderRadius: 17,
+    overflow: 'hidden',
+    backgroundColor: colors.canvasDark,
+  },
+  galleryImage: {
+    width: '100%',
+    height: '100%',
+  },
+  galleryScore: {
+    position: 'absolute',
+    right: 8,
+    bottom: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: 11,
+    backgroundColor: 'rgba(18,48,58,.82)',
+  },
+  galleryScoreText: {
+    color: colors.white,
+    fontSize: 10,
+    fontWeight: '900',
+  },
+  sharePersonBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 15,
+    borderRadius: 18,
+    backgroundColor: colors.tealSoft,
+    marginBottom: 12,
+  },
+  shareLock: {
+    width: 44,
+    height: 44,
+    borderRadius: 15,
+    backgroundColor: colors.white,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sharePersonTitle: {
+    color: colors.ink,
+    fontSize: 14,
+    fontWeight: '900',
+  },
+  sharePersonMeta: {
+    color: colors.muted,
+    fontSize: 11,
+    marginTop: 3,
+  },
+  optionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+    padding: 14,
+    backgroundColor: colors.white,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: colors.line,
+    marginBottom: 10,
+  },
+  optionIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.canvas,
+  },
+  optionTitle: {
+    color: colors.ink,
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  optionText: {
+    color: colors.muted,
+    fontSize: 10,
+    marginTop: 2,
+  },
+  button: {
+    minHeight: 50,
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    borderRadius: 16,
+    paddingHorizontal: 16,
+  },
+  button_primary: {
+    backgroundColor: colors.yellow,
+    borderWidth: 1.5,
+    borderColor: colors.ink,
+  },
+  button_secondary: {
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.lineStrong,
+  },
+  button_quiet: {
+    backgroundColor: 'transparent',
+  },
+  buttonText: {
+    fontSize: 14,
+    fontWeight: '900',
+  },
+  buttonText_primary: {
+    color: colors.ink,
+  },
+  buttonText_secondary: {
+    color: colors.teal,
+  },
+  buttonText_quiet: {
+    color: colors.teal,
+  },
+  toast: {
+    position: 'absolute',
+    top: Platform.OS === 'ios' ? 58 : 30,
+    alignSelf: 'center',
+    maxWidth: 340,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderRadius: 16,
+    backgroundColor: colors.tealDark,
+    shadowColor: colors.ink,
+    shadowOpacity: 0.2,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 7,
+  },
+  toastText: {
+    color: colors.white,
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  pressed: {
+    opacity: 0.72,
+    transform: [{ scale: 0.985 }],
+  },
+  disabled: {
+    opacity: 0.55,
   },
 });

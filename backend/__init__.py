@@ -1,0 +1,1 @@
+"""QuackSort local sorting service."""

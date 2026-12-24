@@ -1,17 +1,20 @@
 {
   "expo": {
-    "name": "QuackSortMobile",
-    "slug": "QuackSortMobile",
+    "name": "QuackSort",
+    "slug": "quacksort-mobile",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
+    "backgroundColor": "#EEF3F2",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.quacksort.mobile"
     },
     "android": {
+      "package": "com.quacksort.mobile",
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#FFC93C",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
@@ -19,7 +22,12 @@
       "predictiveBackGestureEnabled": false
     },
     "web": {
-      "favicon": "./assets/favicon.png"
+      "favicon": "./assets/favicon.png",
+      "bundler": "metro",
+      "name": "QuackSort",
+      "shortName": "QuackSort",
+      "backgroundColor": "#EEF3F2",
+      "themeColor": "#12303A"
     }
   }
 }
