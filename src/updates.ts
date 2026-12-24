@@ -1,12 +1,21 @@
+import { DownloadTask, File, Paths } from 'expo-file-system';
+import { getContentUriAsync } from 'expo-file-system/legacy';
+import * as IntentLauncher from 'expo-intent-launcher';
+import { Linking, Platform } from 'react-native';
+
 const RELEASES_ENDPOINT =
   'https://api.github.com/repos/Crypto-mindhunter/quacksort-mobile/releases/latest';
 
 type GitHubRelease = {
   tag_name: string;
   html_url: string;
+  body?: string | null;
+  published_at?: string | null;
   assets: Array<{
     name: string;
     browser_download_url: string;
+    size: number;
+    digest?: string | null;
   }>;
 };
 
@@ -16,6 +25,9 @@ export type AppUpdate = {
   latestVersion: string;
   releaseUrl: string;
   downloadUrl: string;
+  releaseNotes: string;
+  apkSize: number;
+  digest: string | null;
 };
 
 function versionParts(version: string): number[] {
@@ -64,8 +76,40 @@ export async function checkForAppUpdate(currentVersion: string): Promise<AppUpda
       latestVersion,
       releaseUrl: release.html_url,
       downloadUrl: apkAsset?.browser_download_url || release.html_url,
+      releaseNotes: release.body || 'Performance and reliability improvements.',
+      apkSize: apkAsset?.size || 0,
+      digest: apkAsset?.digest?.replace(/^sha256:/, '') || null,
     };
   } finally {
     clearTimeout(timeout);
   }
+}
+
+export async function downloadAndInstallAppUpdate(
+  update: AppUpdate,
+  onProgress: (percent: number) => void,
+): Promise<void> {
+  if (Platform.OS !== 'android') {
+    await Linking.openURL(update.downloadUrl);
+    return;
+  }
+
+  const destination = new File(Paths.cache, `QuackSort-v${update.latestVersion}.apk`);
+  if (destination.exists) destination.delete();
+  const task = new DownloadTask(update.downloadUrl, destination, {
+    onProgress: ({ bytesWritten, totalBytes }) => {
+      if (totalBytes > 0) {
+        onProgress(Math.min(100, Math.round((bytesWritten / totalBytes) * 100)));
+      }
+    },
+  });
+  const downloaded = await task.downloadAsync();
+  if (!downloaded) throw new Error('The APK download was paused. Please try again.');
+
+  const contentUri = await getContentUriAsync(downloaded.uri);
+  await IntentLauncher.startActivityAsync('android.intent.action.VIEW', {
+    data: contentUri,
+    type: 'application/vnd.android.package-archive',
+    flags: 1,
+  });
 }

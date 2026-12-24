@@ -72,7 +72,7 @@ import { colors } from './src/theme';
 import { SmartImage } from './src/ui/SmartImage';
 import { demoAlbums, demoEvent, demoPeople, demoPhotos } from './src/demo';
 import packageInfo from './package.json';
-import { checkForAppUpdate } from './src/updates';
+import { checkForAppUpdate, downloadAndInstallAppUpdate } from './src/updates';
 import { loadLocalLibrary, removeStoredPhoto, saveLocalLibrary, storePickerPhoto } from './src/localLibrary';
 import {
   absoluteApiUrl,
@@ -1118,6 +1118,7 @@ function MoreScreen({
   openScreen: (screen: Screen) => void;
 }) {
   const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateProgress, setUpdateProgress] = useState<number | null>(null);
 
   const checkForUpdates = async () => {
     if (checkingUpdate) return;
@@ -1134,13 +1135,21 @@ function MoreScreen({
 
       Alert.alert(
         `QuackSort ${update.latestVersion} is available`,
-        'Download the APK, then confirm the Android install prompt. Your existing app data is kept.',
+        `${Math.round(update.apkSize / 1024 / 1024)} MB\n\n${update.releaseNotes}\n\nThe app will download the APK and then open Android’s installer. Your local photos stay on this device.`,
         [
           { text: 'Later', style: 'cancel' },
           {
-            text: 'Download update',
+            text: 'Download and update',
             onPress: () => {
-              void Linking.openURL(update.downloadUrl);
+              setUpdateProgress(0);
+              void downloadAndInstallAppUpdate(update, setUpdateProgress)
+                .catch((error) => {
+                  Alert.alert(
+                    'Update failed',
+                    error instanceof Error ? error.message : 'Please try again later.',
+                  );
+                })
+                .finally(() => setUpdateProgress(null));
             },
           },
           {
@@ -1163,8 +1172,16 @@ function MoreScreen({
 
   const tools: { title: string; subtitle: string; icon: LucideIcon; action: () => void }[] = [
     {
-      title: checkingUpdate ? 'Checking for updates…' : 'Check for updates',
-      subtitle: `Installed version ${packageInfo.version}`,
+      title:
+        updateProgress !== null
+          ? `Downloading update… ${updateProgress}%`
+          : checkingUpdate
+            ? 'Checking for updates…'
+            : 'Check for updates',
+      subtitle:
+        updateProgress !== null
+          ? 'Android will open the installer when the download finishes'
+          : `Installed version ${packageInfo.version}`,
       icon: Download,
       action: () => void checkForUpdates(),
     },

@@ -52,9 +52,10 @@ The workflow also supports a manual live build. Run `Build Android APK Release`,
 choose `live`, and provide the public HTTPS API URL.
 
 The app checks this GitHub repository from **More → Check for updates**. When a
-new release exists, it opens the APK download and Android asks for the final
-install confirmation. Sideloaded apps cannot silently install APKs; that
-confirmation is an Android security requirement.
+new release exists, it shows the release notes and APK size. **Download and
+update** downloads into temporary private app storage and opens Android's package
+installer. Sideloaded apps cannot silently install APKs; the final Android
+confirmation is a security requirement.
 
 Native dependency or Android configuration changes always require a new APK.
 JavaScript-only over-the-air updates are a separate EAS Update capability and
