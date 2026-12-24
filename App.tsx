@@ -2,6 +2,7 @@ import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
+import * as MediaLibrary from 'expo-media-library/legacy';
 import * as SystemUI from 'expo-system-ui';
 import {
   Archive,
@@ -1980,6 +1981,7 @@ function QuackSortApp() {
     DEMO_MODE ? demoPhotos : null,
   );
   const [devicePhotos, setDevicePhotos] = useState<ApiPhoto[]>([]);
+  const devicePhotosRef = useRef<ApiPhoto[]>([]);
   const [libraryReady, setLibraryReady] = useState(false);
   const [galleryTitle, setGalleryTitle] = useState('Best of this event');
   const [galleryPhotos, setGalleryPhotos] = useState<ApiPhoto[]>([]);
@@ -2030,6 +2032,10 @@ function QuackSortApp() {
   }, []);
 
   useEffect(() => {
+    devicePhotosRef.current = devicePhotos;
+  }, [devicePhotos]);
+
+  useEffect(() => {
     if (!libraryReady) return;
     void saveLocalLibrary({ photos: devicePhotos, favoritePhotoIds, albums: localAlbums }).catch((error) => {
       console.error('Could not save local gallery', error);
@@ -2071,23 +2077,28 @@ function QuackSortApp() {
     setTimeout(() => setToast(''), 2600);
   }, []);
 
-  const addDevicePhotos = useCallback(async (assets: ImagePicker.ImagePickerAsset[]) => {
-    const selected = await Promise.all(
-      assets.map((asset, index) =>
-        storePickerPhoto(asset.uri, asset.fileName, index),
-      ),
-    );
-    setDevicePhotos((current) => {
-      const existingNames = new Set(current.map((photo) => photo.original_name));
-      return [...selected.filter((photo) => !existingNames.has(photo.original_name)), ...current];
-    });
-    return selected.filter(
-      (photo, index, all) =>
-        all.findIndex((candidate) => candidate.original_name === photo.original_name) === index,
-    ).length;
+  const addDevicePhotos = useCallback(async (
+    assets: Array<{ uri: string; fileName?: string | null; sourceId?: string }>,
+  ) => {
+    const selected: ApiPhoto[] = [];
+    const existingIds = new Set(devicePhotosRef.current.map((photo) => photo.id));
+    for (const [index, asset] of assets.entries()) {
+      const next = await storePickerPhoto(
+        asset.uri,
+        asset.fileName,
+        index,
+        asset.sourceId,
+      );
+      if (!existingIds.has(next.id)) {
+        selected.push(next);
+        existingIds.add(next.id);
+      }
+    }
+    setDevicePhotos((current) => [...selected, ...current]);
+    return selected.length;
   }, []);
 
-  const importDevicePhotos = useCallback(async () => {
+  const pickSelectedDevicePhotos = useCallback(async () => {
     try {
       const picker = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
@@ -2096,12 +2107,78 @@ function QuackSortApp() {
         quality: 1,
       });
       if (picker.canceled) return;
-      const count = await addDevicePhotos(picker.assets);
+      const count = await addDevicePhotos(
+        picker.assets.map((asset) => ({
+          uri: asset.uri,
+          fileName: asset.fileName,
+          sourceId: asset.assetId || asset.uri,
+        })),
+      );
       showSuccess(`${count} photos added from this device`);
     } catch (error) {
       showSuccess(error instanceof Error ? error.message : 'Could not access device photos.');
     }
   }, [addDevicePhotos, showSuccess]);
+
+  const importEntirePhotoLibrary = useCallback(async () => {
+    try {
+      const permission = await MediaLibrary.requestPermissionsAsync(false, ['photo']);
+      if (permission.status !== 'granted' || permission.accessPrivileges === 'none') {
+        Alert.alert(
+          'Photo access is required',
+          'Allow photo access in Settings to import the full library. QuackSort only reads and copies photos on this device.',
+          [
+            { text: 'Cancel', style: 'cancel' },
+            { text: 'Open settings', onPress: () => void Linking.openSettings() },
+          ],
+        );
+        return;
+      }
+
+      setToast('Reading your photo library…');
+      const assets: Array<{ uri: string; fileName: string; sourceId: string }> = [];
+      let cursor: string | undefined;
+      do {
+        const page = await MediaLibrary.getAssetsAsync({
+          first: 500,
+          after: cursor,
+          mediaType: MediaLibrary.MediaType.photo,
+          sortBy: MediaLibrary.SortBy.creationTime,
+        });
+        assets.push(
+          ...page.assets.map((asset) => ({
+            uri: asset.uri,
+            fileName: asset.filename || `photo-${asset.id}.jpg`,
+            sourceId: asset.id,
+          })),
+        );
+        cursor = page.hasNextPage ? page.endCursor : undefined;
+      } while (cursor);
+
+      if (!assets.length) {
+        showSuccess('No photos were found in the approved library');
+        return;
+      }
+      const count = await addDevicePhotos(assets);
+      showSuccess(`${count} photos copied into your private QuackSort gallery`);
+    } catch (error) {
+      showSuccess(
+        error instanceof Error ? error.message : 'Could not import the full photo library.',
+      );
+    }
+  }, [addDevicePhotos, showSuccess]);
+
+  const importDevicePhotos = useCallback(() => {
+    Alert.alert(
+      'Add photos from this device',
+      'Choose a few photos, or grant photo-library access to copy all approved photos into QuackSort. A full import can take longer and uses extra on-device storage.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Choose photos', onPress: () => void pickSelectedDevicePhotos() },
+        { text: 'Import all photos', onPress: () => void importEntirePhotoLibrary() },
+      ],
+    );
+  }, [importEntirePhotoLibrary, pickSelectedDevicePhotos]);
 
   const deleteDevicePhoto = useCallback(
     async (photo: ApiPhoto) => {

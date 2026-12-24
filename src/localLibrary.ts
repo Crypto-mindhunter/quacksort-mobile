@@ -50,8 +50,13 @@ export async function storePickerPhoto(
   uri: string,
   fileName: string | null | undefined,
   index: number,
+  sourceId = uri,
 ): Promise<ApiPhoto> {
-  const id = `device-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 8)}`;
+  const stableHash = Array.from(sourceId).reduce(
+    (hash, character) => ((hash << 5) - hash + character.charCodeAt(0)) | 0,
+    0,
+  );
+  const id = `device-${Math.abs(stableHash).toString(36)}`;
   const safeName = fileName?.replace(/[^a-zA-Z0-9._-]/g, '_') || 'photo.jpg';
   let storedUri = uri;
 
