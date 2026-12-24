@@ -45,6 +45,7 @@ import {
   Alert,
   Animated,
   Dimensions,
+  FlatList,
   Image,
   KeyboardAvoidingView,
   Linking,
@@ -71,6 +72,7 @@ import { SmartImage } from './src/ui/SmartImage';
 import { demoAlbums, demoEvent, demoPeople, demoPhotos } from './src/demo';
 import packageInfo from './package.json';
 import { checkForAppUpdate } from './src/updates';
+import { loadLocalLibrary, removeStoredPhoto, saveLocalLibrary, storePickerPhoto } from './src/localLibrary';
 import {
   absoluteApiUrl,
   createEvent as createBackendEvent,
@@ -347,15 +349,33 @@ function HomeScreen({
   backendPeople,
   onOpenPhoto,
   onImportPhotos,
+  favoritePhotoIds,
 }: {
   backendEvent: ApiEvent | null;
   backendPhotos: ApiPhoto[] | null;
   backendPeople: Person[] | null;
   onOpenPhoto: (photo: ApiPhoto) => void;
   onImportPhotos: () => void;
+  favoritePhotoIds: string[];
 }) {
   const libraryPhotos = backendPhotos || [];
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<'all' | 'favorites' | 'pending'>('all');
   const duckFloat = useRef(new Animated.Value(0)).current;
+  const sortedCount = libraryPhotos.filter((photo) => photo.status === 'done').length;
+  const pendingCount = libraryPhotos.length - sortedCount;
+  const filteredPhotos = useMemo(() => {
+    const normalized = query.trim().toLocaleLowerCase();
+    return libraryPhotos.filter((photo) => {
+      const matchesQuery =
+        !normalized || photo.original_name.toLocaleLowerCase().includes(normalized);
+      const matchesFilter =
+        filter === 'all' ||
+        (filter === 'favorites' && favoritePhotoIds.includes(photo.id)) ||
+        (filter === 'pending' && photo.status !== 'done');
+      return matchesQuery && matchesFilter;
+    });
+  }, [favoritePhotoIds, filter, libraryPhotos, query]);
 
   useEffect(() => {
     const animation = Animated.loop(
@@ -376,36 +396,26 @@ function HomeScreen({
     return () => animation.stop();
   }, [duckFloat]);
 
-  return (
-    <ScrollView
-      contentContainerStyle={styles.scrollContent}
-      showsVerticalScrollIndicator={false}
-      removeClippedSubviews={Platform.OS === 'android'}
-      scrollEventThrottle={16}
-      overScrollMode="never"
-      bounces={false}
-      keyboardDismissMode="on-drag"
-      contentInsetAdjustmentBehavior="never"
-    >
+  const header = (
+    <>
       {backendEvent ? (
         <View style={styles.homeSortSummary}>
           <View style={styles.homeSortIcon}>
-            {backendEvent.pending_photo_count ? (
+            {pendingCount ? (
               <WandSparkles size={18} color={colors.tealDark} />
             ) : (
               <Check size={18} color={colors.tealDark} />
             )}
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={styles.homeSortEyebrow}>RECENT SORT · {backendEvent.invite_code}</Text>
+            <Text style={styles.homeSortEyebrow}>YOUR LOCAL GALLERY</Text>
             <Text style={styles.homeSortTitle}>
-              {backendEvent.sorted_photo_count}/{backendEvent.photo_count} photos sorted
+              {sortedCount}/{libraryPhotos.length} photos organized
             </Text>
             <Text style={styles.homeSortMeta}>
-              {backendPeople?.length ?? backendEvent.people_count} people found
-              {backendEvent.pending_photo_count
-                ? ` · ${backendEvent.pending_photo_count} pending`
-                : ' · Complete'}
+              {pendingCount
+                ? `${pendingCount} waiting for the face-sorting pipeline`
+                : `${backendPeople?.length ?? backendEvent.people_count} people found`}
             </Text>
           </View>
           <ChevronRight size={18} color={colors.muted} />
@@ -417,7 +427,7 @@ function HomeScreen({
           <Text style={styles.homeImportKicker}>LET’S FILL YOUR GALLERY</Text>
           <Text style={styles.homeImportHeroTitle}>Your memories. Right here.</Text>
           <Text style={styles.homeImportHeroText}>
-            Choose photos from this phone and keep every moment private on-device.
+            Choose photos from this phone. They stay available after you close the app.
           </Text>
           <Button icon={ImagePlus} onPress={onImportPhotos}>
             Add device photos
@@ -444,67 +454,111 @@ function HomeScreen({
         </View>
       </LinearGradient>
 
-      {libraryPhotos.length ? (
-        <>
-          <SectionTitle title="All photos" action={`${libraryPhotos.length} photos`} />
-          <View style={styles.homePhotoGrid}>
-            {libraryPhotos.map((photo, index) => (
-              <Reveal
-                key={photo.id}
-                index={index}
-                style={[styles.homePhotoTile, index === 0 && styles.homePhotoTileFeatured]}
-              >
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`Open ranked photo ${index + 1}`}
-                  onPress={() => onOpenPhoto(photo)}
-                  style={({ pressed }) => [styles.homePhotoPressable, pressed && styles.pressed]}
-                >
-                  <SmartImage
-                    source={photo.local_thumbnail ?? { uri: absoluteApiUrl(photo.thumbnail_url) }}
-                    style={styles.homePhotoImage}
-                    resizeMode="cover"
-                  />
-                  {photo.status === 'done' ? (
-                    <View style={styles.homePhotoScore}>
-                      <Sparkles size={10} color={colors.yellow} />
-                      <Text style={styles.homePhotoScoreText}>
-                        {Math.round((photo.raw_quality.total_score || 0) * 100)}
-                      </Text>
-                    </View>
-                  ) : (
-                    <View
-                      style={[
-                        styles.homePhotoScore,
-                        photo.status === 'failed' && styles.homePhotoScoreFailed,
-                      ]}
-                    >
-                      <Text style={styles.homePhotoScoreText}>
-                        {photo.status === 'failed' ? 'Failed' : 'Pending'}
-                      </Text>
-                    </View>
-                  )}
-                </Pressable>
-              </Reveal>
-            ))}
-          </View>
-        </>
-      ) : null}
+      <SectionTitle title="All photos" action={`${filteredPhotos.length} shown`} />
+      <View style={styles.librarySearch}>
+        <Search size={17} color={colors.muted} />
+        <TextInput
+          accessibilityLabel="Search photos"
+          placeholder="Search photos"
+          placeholderTextColor={colors.muted}
+          value={query}
+          onChangeText={setQuery}
+          style={styles.librarySearchInput}
+        />
+      </View>
+      <View style={styles.libraryFilters}>
+        {(['all', 'favorites', 'pending'] as const).map((item) => (
+          <Pressable
+            key={item}
+            accessibilityRole="button"
+            accessibilityState={{ selected: filter === item }}
+            onPress={() => setFilter(item)}
+            style={[styles.libraryFilter, filter === item && styles.libraryFilterActive]}
+          >
+            <Text
+              style={[
+                styles.libraryFilterText,
+                filter === item && styles.libraryFilterTextActive,
+              ]}
+            >
+              {item === 'all' ? 'All' : item === 'favorites' ? 'Favorites' : 'Pending'}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+    </>
+  );
 
-      {backendEvent && backendEvent.photo_count === 0 ? (
-        <>
-        <SectionTitle title="Recent activity" />
-        <View style={styles.activityEmpty}>
-          <Sparkles size={20} color={colors.teal} />
-          <View style={{ flex: 1 }}>
-            <Text style={styles.activityTitle}>Your event is ready</Text>
-            <Text style={styles.activityMeta}>Add photos to start building its story.</Text>
-          </View>
+  return (
+    <FlatList
+      data={filteredPhotos}
+      numColumns={3}
+      keyExtractor={(photo) => photo.id}
+      ListHeaderComponent={header}
+      ListEmptyComponent={
+        <View style={styles.libraryEmpty}>
+          <Images size={26} color={colors.muted} />
+          <Text style={styles.emptyTitle}>No photos found</Text>
+          <Text style={styles.emptyText}>Try another search or choose a different filter.</Text>
         </View>
-        </>
-      ) : null}
-      <View style={{ height: 28 }} />
-    </ScrollView>
+      }
+      renderItem={({ item: photo, index }) => (
+        <Reveal index={index} style={styles.homePhotoTile}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Open ${photo.original_name}`}
+            onPress={() => onOpenPhoto(photo)}
+            style={({ pressed }) => [styles.homePhotoPressable, pressed && styles.pressed]}
+          >
+            <SmartImage
+              source={photo.local_thumbnail ?? { uri: absoluteApiUrl(photo.thumbnail_url) }}
+              style={styles.homePhotoImage}
+              resizeMode="cover"
+            />
+            {favoritePhotoIds.includes(photo.id) ? (
+              <View style={styles.homePhotoFavorite}>
+                <HeartHandshake size={12} color={colors.yellow} />
+              </View>
+            ) : null}
+            <View
+              style={[
+                styles.homePhotoScore,
+                photo.status !== 'done' && styles.homePhotoScorePending,
+                photo.status === 'failed' && styles.homePhotoScoreFailed,
+              ]}
+            >
+              {photo.status === 'done' ? (
+                <Sparkles size={10} color={colors.yellow} />
+              ) : null}
+              <Text
+                style={[
+                  styles.homePhotoScoreText,
+                  photo.status === 'pending' && styles.homePhotoScoreTextPending,
+                ]}
+              >
+                {photo.status === 'done'
+                  ? Math.round((photo.raw_quality.total_score || 0) * 100)
+                  : photo.status === 'failed'
+                    ? 'Failed'
+                    : 'Pending'}
+              </Text>
+            </View>
+          </Pressable>
+        </Reveal>
+      )}
+      contentContainerStyle={styles.scrollContent}
+      showsVerticalScrollIndicator={false}
+      removeClippedSubviews={Platform.OS === 'android'}
+      scrollEventThrottle={16}
+      overScrollMode="never"
+      bounces={false}
+      keyboardDismissMode="on-drag"
+      contentInsetAdjustmentBehavior="never"
+      columnWrapperStyle={styles.homePhotoRow}
+      initialNumToRender={12}
+      maxToRenderPerBatch={12}
+      windowSize={5}
+    />
   );
 }
 
@@ -525,7 +579,7 @@ function SortScreen({
   peopleCount: number;
   onRefresh: () => void;
   onNotify: (message: string) => void;
-  onDevicePhotosSelected: (assets: ImagePicker.ImagePickerAsset[]) => number;
+  onDevicePhotosSelected: (assets: ImagePicker.ImagePickerAsset[]) => Promise<number>;
 }) {
   const [progress, setProgress] = useState(0);
   const [running, setRunning] = useState(false);
@@ -595,6 +649,9 @@ function SortScreen({
           : progress < 100
             ? 'Building personal galleries'
             : 'Everything is sorted');
+  const sortedPhotoCount = backendPhotos?.filter((photo) => photo.status === 'done').length || 0;
+  const pendingPhotoCount = backendPhotos?.filter((photo) => photo.status === 'pending').length || 0;
+  const failedPhotoCount = backendPhotos?.filter((photo) => photo.status === 'failed').length || 0;
 
   const importFromGallery = async () => {
     setError('');
@@ -610,7 +667,7 @@ function SortScreen({
       mimeType: asset.mimeType,
     }));
     if (!eventId) {
-      const count = onDevicePhotosSelected(picker.assets);
+      const count = await onDevicePhotosSelected(picker.assets);
       setImportedPhotos(count);
       onNotify(`${count} photos added from this device`);
       return;
@@ -627,11 +684,11 @@ function SortScreen({
 
   const beginSort = async () => {
     setError('');
-    setProgress(0);
     if (!eventId) {
-      setRunning(true);
+      onNotify('Face sorting needs the on-device pipeline; photos are safely saved for now');
       return;
     }
+    setProgress(0);
     setRunning(true);
     try {
       const job = await startSort(eventId);
@@ -660,7 +717,7 @@ function SortScreen({
           <View style={styles.sortMetricGrid}>
             <View style={styles.sortMetric}>
               <Text style={styles.sortMetricValue}>
-                {backendEvent.sorted_photo_count}/{backendEvent.photo_count}
+                {sortedPhotoCount}/{eventPhotoCount}
               </Text>
               <Text style={styles.sortMetricLabel}>Photos sorted</Text>
             </View>
@@ -674,7 +731,7 @@ function SortScreen({
             </View>
           </View>
           <Text style={styles.recentSortMeta}>
-            {backendEvent.pending_photo_count} pending · {backendEvent.failed_photo_count} failed
+            {pendingPhotoCount} pending · {failedPhotoCount} failed
             {backendEvent.last_sort_time
               ? ` · Last sorted ${new Date(backendEvent.last_sort_time).toLocaleDateString()}`
               : ' · Not sorted yet'}
@@ -693,7 +750,8 @@ function SortScreen({
         </View>
         <Text style={styles.sortHeroTitle}>Your memories stay yours.</Text>
         <Text style={styles.sortHeroText}>
-          Photos are analyzed on this device. Nothing is uploaded to a server.
+          Gallery features run locally. Face grouping becomes available when the native sorting
+          pipeline is bundled.
         </Text>
       </LinearGradient>
 
@@ -766,9 +824,15 @@ function SortScreen({
         <Button
           icon={progress === 100 ? Check : WandSparkles}
           onPress={beginSort}
-          disabled={running}
+          disabled={running || !eventId}
         >
-          {running ? 'Sorting locally…' : progress === 100 ? 'Run again' : 'Sort these photos'}
+          {running
+            ? 'Sorting locally…'
+            : !eventId
+              ? 'Face pipeline required'
+              : progress === 100
+                ? 'Run again'
+                : 'Sort these photos'}
         </Button>
         {error ? <Text style={styles.inlineError}>{error}</Text> : null}
       </View>
@@ -997,7 +1061,7 @@ function AlbumsScreen({
             accessibilityRole="button"
             accessibilityLabel={`Open ${album.name} album`}
             style={({ pressed }) => [styles.albumTile, pressed && styles.pressed]}
-            onPress={() => onOpenGallery()}
+            onPress={() => onOpenGallery(album.id)}
           >
             <View style={styles.albumCover}>
               {'coverUrl' in album && album.coverUrl ? (
@@ -1359,6 +1423,7 @@ function AppSheet({
   galleryPhotos,
   favoritePhotoIds,
   onToggleFavorite,
+  onDeletePhoto,
 }: {
   sheet: Sheet;
   person: Person | null;
@@ -1375,6 +1440,7 @@ function AppSheet({
   galleryPhotos: ApiPhoto[];
   favoritePhotoIds: string[];
   onToggleFavorite: (photoId: string) => Promise<void>;
+  onDeletePhoto: (photo: ApiPhoto) => Promise<void>;
 }) {
   const [eventName, setEventName] = useState('');
   const [eventDate, setEventDate] = useState('');
@@ -1711,6 +1777,20 @@ function AppSheet({
                 ? 'Saved to favorites'
                 : 'Add to favorites'}
             </Button>
+            {selectedGalleryPhoto.id.startsWith('device-') ? (
+              <>
+                <View style={{ height: 10 }} />
+                <Button
+                  variant="quiet"
+                  icon={X}
+                  onPress={() => {
+                    void onDeletePhoto(selectedGalleryPhoto);
+                  }}
+                >
+                  Remove from device gallery
+                </Button>
+              </>
+            ) : null}
           </View>
         ) : (
           <View style={styles.galleryGrid}>
@@ -1895,10 +1975,12 @@ function QuackSortApp() {
   const [backendAlbums, setBackendAlbums] = useState<ApiAlbum[] | null>(
     DEMO_MODE ? demoAlbums : null,
   );
+  const [localAlbums, setLocalAlbums] = useState<ApiAlbum[]>([]);
   const [backendPhotos, setBackendPhotos] = useState<ApiPhoto[] | null>(
     DEMO_MODE ? demoPhotos : null,
   );
   const [devicePhotos, setDevicePhotos] = useState<ApiPhoto[]>([]);
+  const [libraryReady, setLibraryReady] = useState(false);
   const [galleryTitle, setGalleryTitle] = useState('Best of this event');
   const [galleryPhotos, setGalleryPhotos] = useState<ApiPhoto[]>([]);
   const [syncRevision, setSyncRevision] = useState('');
@@ -1911,12 +1993,49 @@ function QuackSortApp() {
     () => [...devicePhotos, ...(backendPhotos || [])],
     [backendPhotos, devicePhotos],
   );
+  const visibleAlbums = useMemo(
+    () => [...localAlbums, ...(backendAlbums || [])],
+    [backendAlbums, localAlbums],
+  );
 
   useEffect(() => {
     if (Platform.OS === 'android') {
       void SystemUI.setBackgroundColorAsync(colors.canvas);
     }
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void loadLocalLibrary()
+      .then((stored) => {
+        if (cancelled) return;
+        setDevicePhotos(stored.photos);
+        setFavoritePhotoIds((current) => [
+          ...new Set([...current, ...stored.favoritePhotoIds]),
+        ]);
+        setLocalAlbums(stored.albums);
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          console.error('Could not restore local gallery', error);
+          setToast('Could not restore the local gallery');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLibraryReady(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!libraryReady) return;
+    void saveLocalLibrary({ photos: devicePhotos, favoritePhotoIds, albums: localAlbums }).catch((error) => {
+      console.error('Could not save local gallery', error);
+      setToast('Could not save gallery changes on this device');
+    });
+  }, [devicePhotos, favoritePhotoIds, libraryReady, localAlbums]);
 
   const changeScreen = (next: Screen) => {
     if (next === screen) return;
@@ -1952,22 +2071,20 @@ function QuackSortApp() {
     setTimeout(() => setToast(''), 2600);
   }, []);
 
-  const addDevicePhotos = useCallback((assets: ImagePicker.ImagePickerAsset[]) => {
-    const selected = assets.map<ApiPhoto>((asset, index) => ({
-      id: `device-${asset.assetId || Date.now()}-${index}`,
-      original_name: asset.fileName || `Device photo ${index + 1}`,
-      person_ids: [],
-      face_count: 0,
-      thumbnail_url: asset.uri,
-      raw_quality: {},
-      is_favorite: false,
-      status: 'pending',
-    }));
+  const addDevicePhotos = useCallback(async (assets: ImagePicker.ImagePickerAsset[]) => {
+    const selected = await Promise.all(
+      assets.map((asset, index) =>
+        storePickerPhoto(asset.uri, asset.fileName, index),
+      ),
+    );
     setDevicePhotos((current) => {
-      const existingUris = new Set(current.map((photo) => photo.thumbnail_url));
-      return [...selected.filter((photo) => !existingUris.has(photo.thumbnail_url)), ...current];
+      const existingNames = new Set(current.map((photo) => photo.original_name));
+      return [...selected.filter((photo) => !existingNames.has(photo.original_name)), ...current];
     });
-    return selected.length;
+    return selected.filter(
+      (photo, index, all) =>
+        all.findIndex((candidate) => candidate.original_name === photo.original_name) === index,
+    ).length;
   }, []);
 
   const importDevicePhotos = useCallback(async () => {
@@ -1979,12 +2096,30 @@ function QuackSortApp() {
         quality: 1,
       });
       if (picker.canceled) return;
-      const count = addDevicePhotos(picker.assets);
+      const count = await addDevicePhotos(picker.assets);
       showSuccess(`${count} photos added from this device`);
     } catch (error) {
       showSuccess(error instanceof Error ? error.message : 'Could not access device photos.');
     }
   }, [addDevicePhotos, showSuccess]);
+
+  const deleteDevicePhoto = useCallback(
+    async (photo: ApiPhoto) => {
+      await removeStoredPhoto(photo);
+      setDevicePhotos((current) => current.filter((item) => item.id !== photo.id));
+      setFavoritePhotoIds((current) => current.filter((id) => id !== photo.id));
+      setLocalAlbums((current) =>
+        current.map((album) => ({
+          ...album,
+          photo_ids: album.photo_ids.filter((id) => id !== photo.id),
+          photo_count: album.photo_ids.filter((id) => id !== photo.id).length,
+          cover_photo_id: album.cover_photo_id === photo.id ? null : album.cover_photo_id,
+        })),
+      );
+      showSuccess('Photo removed from QuackSort');
+    },
+    [showSuccess],
+  );
 
   const refreshBackend = useCallback(async () => {
     if (!serverOnline || !backendEvent) return;
@@ -2079,7 +2214,24 @@ function QuackSortApp() {
   const handleCreateAlbum = useCallback(
     async (name: string, description: string) => {
       if (!serverOnline || !backendEvent) {
-        showSuccess('Demo album created locally');
+        const photoIds = visiblePhotos.map((photo) => photo.id);
+        const album: ApiAlbum = {
+          id: `local-album-${Date.now()}`,
+          name,
+          description,
+          person_ids: [],
+          photo_ids: photoIds,
+          photo_count: photoIds.length,
+          cover_photo_id: photoIds[0] || null,
+          cover_url: visiblePhotos[0]?.thumbnail_url || null,
+          top_score: Math.max(
+            0,
+            ...visiblePhotos.map((photo) => photo.raw_quality.total_score || 0),
+          ),
+          photos: visiblePhotos,
+        };
+        setLocalAlbums((current) => [album, ...current]);
+        showSuccess('Album saved on this device');
         return;
       }
       await createBackendAlbum(backendEvent.id, {
@@ -2090,7 +2242,7 @@ function QuackSortApp() {
       await refreshBackend();
       showSuccess('Album created from quality-ranked photos');
     },
-    [backendEvent, refreshBackend, serverOnline, showSuccess],
+    [backendEvent, refreshBackend, serverOnline, showSuccess, visiblePhotos],
   );
 
   const handleJoinEvent = useCallback(
@@ -2148,7 +2300,7 @@ function QuackSortApp() {
         return;
       }
       if (DEMO_MODE && !serverOnline) {
-        const album = demoAlbums.find((item) => item.id === albumId);
+        const album = visibleAlbums.find((item) => item.id === albumId);
         if (album) {
           setGalleryTitle(album.name);
           setGalleryPhotos(album.photos || []);
@@ -2165,7 +2317,7 @@ function QuackSortApp() {
         showSuccess(error instanceof Error ? error.message : 'Could not open album');
       }
     },
-    [backendEvent, serverOnline, showSuccess, visiblePhotos],
+    [backendEvent, serverOnline, showSuccess, visibleAlbums, visiblePhotos],
   );
 
   const openPhoto = useCallback(
@@ -2213,6 +2365,7 @@ function QuackSortApp() {
               backendPeople={backendPeople}
               onOpenPhoto={openPhoto}
               onImportPhotos={() => void importDevicePhotos()}
+              favoritePhotoIds={favoritePhotoIds}
             />
           ) : null}
           {screen === 'sort' ? (
@@ -2251,7 +2404,7 @@ function QuackSortApp() {
             <AlbumsScreen
               onShare={() => setSheet('share')}
               onCreate={() => setSheet('createAlbum')}
-              backendAlbums={backendAlbums}
+              backendAlbums={visibleAlbums}
               backendEvent={backendEvent}
               backendPhotos={backendPhotos}
               onOpenGallery={(albumId) => void openGallery(albumId)}
@@ -2279,6 +2432,7 @@ function QuackSortApp() {
         galleryPhotos={galleryPhotos}
         favoritePhotoIds={favoritePhotoIds}
         onToggleFavorite={toggleFavorite}
+        onDeletePhoto={deleteDevicePhoto}
       />
       {toast ? (
         <View style={[styles.toast, { top: insets.top + 12 }]}>
@@ -2823,21 +2977,77 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     textAlign: 'center',
   },
-  homePhotoGrid: {
+  librarySearch: {
+    minHeight: 44,
     flexDirection: 'row',
-    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 9,
+    paddingHorizontal: 13,
+    marginBottom: 10,
+    borderRadius: 15,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
+  librarySearchInput: {
+    flex: 1,
+    color: colors.ink,
+    fontSize: 13,
+    paddingVertical: 10,
+  },
+  libraryFilters: {
+    flexDirection: 'row',
     gap: 8,
+    marginBottom: 12,
+  },
+  libraryFilter: {
+    paddingHorizontal: 13,
+    paddingVertical: 8,
+    borderRadius: 13,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
+  libraryFilterActive: {
+    backgroundColor: colors.ink,
+    borderColor: colors.ink,
+  },
+  libraryFilterText: {
+    color: colors.muted,
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  libraryFilterTextActive: {
+    color: colors.white,
+  },
+  libraryEmpty: {
+    alignItems: 'center',
+    paddingVertical: 44,
+  },
+  homePhotoRow: {
+    gap: 8,
+    marginBottom: 8,
   },
   homePhotoTile: {
-    width: '31.1%',
+    width: '31.5%',
     aspectRatio: 0.82,
     borderRadius: 16,
     overflow: 'hidden',
     backgroundColor: colors.canvasDark,
   },
-  homePhotoTileFeatured: {
-    width: '65.4%',
-    aspectRatio: 1.25,
+  homePhotoFavorite: {
+    position: 'absolute',
+    left: 6,
+    top: 6,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(18,48,58,.8)',
+  },
+  homePhotoScorePending: {
+    backgroundColor: 'rgba(244,248,247,.9)',
   },
   homePhotoPressable: {
     flex: 1,
@@ -2864,6 +3074,9 @@ const styles = StyleSheet.create({
     color: colors.white,
     fontSize: 9,
     fontWeight: '900',
+  },
+  homePhotoScoreTextPending: {
+    color: colors.ink,
   },
   homePhotoScoreFailed: {
     backgroundColor: 'rgba(156,60,50,.82)',
