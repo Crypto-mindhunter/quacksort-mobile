@@ -342,12 +342,14 @@ function HomeScreen({
   backendPeople,
   onOpenGallery,
   onOpenPhoto,
+  onImportPhotos,
 }: {
   backendEvent: ApiEvent | null;
   backendPhotos: ApiPhoto[] | null;
   backendPeople: Person[] | null;
   onOpenGallery: () => void;
   onOpenPhoto: (photo: ApiPhoto) => void;
+  onImportPhotos: () => void;
 }) {
   const heroPhoto = backendPhotos?.[0];
   const libraryPhotos = backendPhotos || [];
@@ -416,7 +418,7 @@ function HomeScreen({
 
       {libraryPhotos.length ? (
         <>
-          <SectionTitle title="All photos" action={`${libraryPhotos.length} photos`} />
+          <SectionTitle title="All photos" action="+ Add device photos" onAction={onImportPhotos} />
           <View style={styles.homePhotoGrid}>
             {libraryPhotos.map((photo, index) => (
               <Reveal
@@ -486,6 +488,7 @@ function SortScreen({
   peopleCount,
   onRefresh,
   onNotify,
+  onDevicePhotosSelected,
 }: {
   eventId: string | null;
   eventPhotoCount: number;
@@ -494,6 +497,7 @@ function SortScreen({
   peopleCount: number;
   onRefresh: () => void;
   onNotify: (message: string) => void;
+  onDevicePhotosSelected: (assets: ImagePicker.ImagePickerAsset[]) => number;
 }) {
   const [progress, setProgress] = useState(0);
   const [running, setRunning] = useState(false);
@@ -578,8 +582,9 @@ function SortScreen({
       mimeType: asset.mimeType,
     }));
     if (!eventId) {
-      setImportedPhotos(assets.length);
-      onNotify(`${assets.length} photos ready in demo mode`);
+      const count = onDevicePhotosSelected(picker.assets);
+      setImportedPhotos(count);
+      onNotify(`${count} photos added from this device`);
       return;
     }
     try {
@@ -1815,6 +1820,7 @@ function QuackSortApp() {
   const [backendPhotos, setBackendPhotos] = useState<ApiPhoto[] | null>(
     DEMO_MODE ? demoPhotos : null,
   );
+  const [devicePhotos, setDevicePhotos] = useState<ApiPhoto[]>([]);
   const [galleryTitle, setGalleryTitle] = useState('Best of this event');
   const [galleryPhotos, setGalleryPhotos] = useState<ApiPhoto[]>([]);
   const [syncRevision, setSyncRevision] = useState('');
@@ -1823,6 +1829,10 @@ function QuackSortApp() {
   );
   const fade = useRef(new Animated.Value(1)).current;
   const translate = useRef(new Animated.Value(0)).current;
+  const visiblePhotos = useMemo(
+    () => [...devicePhotos, ...(backendPhotos || [])],
+    [backendPhotos, devicePhotos],
+  );
 
   useEffect(() => {
     if (Platform.OS === 'android') {
@@ -1863,6 +1873,40 @@ function QuackSortApp() {
     setToast(message);
     setTimeout(() => setToast(''), 2600);
   }, []);
+
+  const addDevicePhotos = useCallback((assets: ImagePicker.ImagePickerAsset[]) => {
+    const selected = assets.map<ApiPhoto>((asset, index) => ({
+      id: `device-${asset.assetId || Date.now()}-${index}`,
+      original_name: asset.fileName || `Device photo ${index + 1}`,
+      person_ids: [],
+      face_count: 0,
+      thumbnail_url: asset.uri,
+      raw_quality: {},
+      is_favorite: false,
+      status: 'pending',
+    }));
+    setDevicePhotos((current) => {
+      const existingUris = new Set(current.map((photo) => photo.thumbnail_url));
+      return [...selected.filter((photo) => !existingUris.has(photo.thumbnail_url)), ...current];
+    });
+    return selected.length;
+  }, []);
+
+  const importDevicePhotos = useCallback(async () => {
+    try {
+      const picker = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsMultipleSelection: true,
+        selectionLimit: 100,
+        quality: 1,
+      });
+      if (picker.canceled) return;
+      const count = addDevicePhotos(picker.assets);
+      showSuccess(`${count} photos added from this device`);
+    } catch (error) {
+      showSuccess(error instanceof Error ? error.message : 'Could not access device photos.');
+    }
+  }, [addDevicePhotos, showSuccess]);
 
   const refreshBackend = useCallback(async () => {
     if (!serverOnline || !backendEvent) return;
@@ -2013,7 +2057,7 @@ function QuackSortApp() {
 
   const openGallery = useCallback(
     async (albumId?: string) => {
-      if (!backendEvent || !backendPhotos) {
+      if (!backendEvent || !visiblePhotos.length) {
         setGalleryTitle('Best of this event');
         setGalleryPhotos([]);
         setSheet('gallery');
@@ -2021,7 +2065,7 @@ function QuackSortApp() {
       }
       if (!albumId) {
         setGalleryTitle('Best of this event');
-        setGalleryPhotos(backendPhotos);
+        setGalleryPhotos(visiblePhotos);
         setSheet('gallery');
         return;
       }
@@ -2043,7 +2087,7 @@ function QuackSortApp() {
         showSuccess(error instanceof Error ? error.message : 'Could not open album');
       }
     },
-    [backendEvent, backendPhotos, serverOnline, showSuccess],
+    [backendEvent, serverOnline, showSuccess, visiblePhotos],
   );
 
   const openPhoto = useCallback(
@@ -2087,21 +2131,23 @@ function QuackSortApp() {
           {screen === 'home' ? (
             <HomeScreen
               backendEvent={backendEvent}
-              backendPhotos={backendPhotos}
+              backendPhotos={visiblePhotos}
               backendPeople={backendPeople}
               onOpenGallery={() => void openGallery()}
               onOpenPhoto={openPhoto}
+              onImportPhotos={() => void importDevicePhotos()}
             />
           ) : null}
           {screen === 'sort' ? (
             <SortScreen
               eventId={serverOnline ? backendEvent?.id || null : null}
-              eventPhotoCount={backendEvent?.photo_count || 0}
+              eventPhotoCount={visiblePhotos.length}
               backendEvent={backendEvent}
-              backendPhotos={backendPhotos}
+              backendPhotos={visiblePhotos}
               peopleCount={backendPeople?.length ?? backendEvent?.people_count ?? 0}
               onRefresh={() => void refreshBackend()}
               onNotify={showSuccess}
+              onDevicePhotosSelected={addDevicePhotos}
             />
           ) : null}
           {screen === 'people' ? (
