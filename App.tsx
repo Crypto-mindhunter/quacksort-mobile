@@ -17,6 +17,7 @@ import {
   Archive,
   ArrowLeft,
   Bell,
+  Bug,
   Camera,
   Check,
   ChevronDown,
@@ -86,6 +87,7 @@ import { SmartImage } from './src/ui/SmartImage';
 import packageInfo from './package.json';
 import {
   APP_DISPLAY_NAME,
+  APP_VARIANT,
   checkForAppUpdate,
   downloadAndInstallAppUpdate,
 } from './src/updates';
@@ -1623,6 +1625,20 @@ function MoreScreen({
     }
   };
 
+  const reportBug = () => {
+    const params = new URLSearchParams({
+      template: 'bug_report.yml',
+      title: '[Bug]: ',
+      app_version: packageInfo.version,
+      channel: APP_VARIANT === 'lab' ? 'Lab' : 'Stable',
+      android_version: Platform.OS === 'android' ? String(Platform.Version) : Platform.OS,
+      labels: 'bug,device-report',
+    });
+    void Linking.openURL(
+      `https://github.com/Crypto-mindhunter/quacksort-mobile/issues/new?${params.toString()}`,
+    );
+  };
+
   const tools: { title: string; subtitle: string; icon: LucideIcon; action: () => void }[] = [
     {
       title:
@@ -1643,6 +1659,12 @@ function MoreScreen({
       subtitle: 'See and manage local space',
       icon: Archive,
       action: () => openSheet('storage'),
+    },
+    {
+      title: 'Report a bug',
+      subtitle: 'Open a GitHub issue with app diagnostics',
+      icon: Bug,
+      action: reportBug,
     },
     {
       title: 'Connections',

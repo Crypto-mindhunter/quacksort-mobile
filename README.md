@@ -127,6 +127,8 @@ Initial installs contain no seeded photos, people, or albums.
 - Verifies the APK SHA-256 digest supplied by GitHub
 - Opens Android's package installer after verification
 - Retries failed APK downloads and offers a browser fallback
+- Opens a structured GitHub bug-report form from **More > Report a bug**, with
+  version, channel, and Android diagnostics prefilled
 
 Android intentionally requires the user to approve the final APK installation
 or update prompt. A sideloaded application cannot silently install itself.
@@ -482,6 +484,17 @@ user-provided SVG or HTML. The SVG path is used only for bundled Lucide icons.
 The automatic fix suggests downgrading Expo from 58 to 52 and is intentionally
 not applied. These transitive advisories should be rechecked when compatible
 upstream releases are available.
+
+## Reporting bugs
+
+Use **More > Report a bug** in the app. It opens the repository's structured
+GitHub issue form and prefills the app version, Lab/Stable channel, and Android
+version. The user remains in control of the final submission and GitHub may
+request sign-in.
+
+The app never uploads logs, screenshots, gallery photos, face embeddings, or
+device identifiers automatically. The report form asks the user to remove
+private details before attaching evidence.
 
 Pixel validation remains required for:
 

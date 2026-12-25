@@ -1,0 +1,93 @@
+name: QuackSort bug report
+description: Report an Android app or sorting problem
+title: "[Bug]: "
+labels:
+  - bug
+  - needs-triage
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not include private photo names, faces, email addresses, access tokens, or personal information.
+        GitHub will create a visible issue for the maintainer to investigate.
+  - type: input
+    id: app_version
+    attributes:
+      label: App version
+      placeholder: "1.0.28"
+    validations:
+      required: true
+  - type: dropdown
+    id: channel
+    attributes:
+      label: App channel
+      options:
+        - Lab
+        - Stable
+    validations:
+      required: true
+  - type: input
+    id: android_version
+    attributes:
+      label: Android version / device
+      placeholder: "Android 16, Pixel 10"
+    validations:
+      required: true
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      placeholder: Describe the problem in one or two sentences.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open QuackSort
+        2. Start sorting
+        3. Minimize the app
+        4. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Sorting
+        - Background notification
+        - Photo import/storage
+        - People/identity review
+        - Albums
+        - App update
+        - Performance
+        - UI/accessibility
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshot
+      description: Remove private photo details before attaching anything.
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy check
+      options:
+        - label: I removed private names, faces, URIs, emails, tokens, and photo contents.
+          required: true

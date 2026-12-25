@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: QuackSort releases
+    url: https://github.com/Crypto-mindhunter/quacksort-mobile/releases
+    about: Download the current Stable or QuackSort Lab APK.

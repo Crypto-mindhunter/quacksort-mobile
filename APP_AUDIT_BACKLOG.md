@@ -53,6 +53,9 @@ Completed:
 - Persisted foreground-service progress and runtime ownership state.
 - App reopen now resumes from the latest checkpoint when the native notification
   reports an active sort but the old JavaScript task no longer exists.
+- Added **More > Report a bug** using a structured GitHub issue form. Version,
+  Lab/Stable channel, and Android version are prefilled; no diagnostic or photo
+  data is uploaded automatically.
 
 Deferred until a dedicated compatibility cycle:
 
