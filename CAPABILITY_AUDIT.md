@@ -9,7 +9,7 @@
 | EXIF orientation and sideways retry | Implemented |
 | Face quality, blur, and area filtering | Implemented |
 | AuraFace / Buffalo-L model pipeline | Implemented; recognition uses the detector's 5 points |
-| 106-point landmark use | Not used by notebook clustering/thumbnails; removed from mobile storage |
+| 106-point landmark avatar selection | Implemented for eye, eligibility, and weighted avatar ranking |
 | HDBSCAN clustering | Implemented |
 | Merge/split cluster refinement | Implemented |
 | Stable assignments on unchanged reruns | Implemented |

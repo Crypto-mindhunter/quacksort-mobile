@@ -107,6 +107,7 @@ import {
   downloadSortingResources,
   LocalSortCancelledError,
   localClusterConfidence,
+  localClusterAvatar,
   recalculateLocalCentroids,
   sortPhotosOnDevice,
   sortingResourcesReady,
@@ -3431,15 +3432,7 @@ function QuackSortApp() {
           enrollmentId: identity?.enrollmentId || existing?.enrollmentId,
           avatarUrl:
             existing?.avatarUrl ||
-            Object.values(sortState.facesByPhoto)
-              .flat()
-              .filter((face) => face.cluster === clusterId)
-              .sort(
-                (left, right) =>
-                  (right.area ?? 0) - (left.area ?? 0) ||
-                  (right.score || 0) - (left.score || 0),
-              )
-              .find((face) => face.thumbnailUri)?.thumbnailUri,
+            localClusterAvatar(sortState.facesByPhoto, clusterId),
         };
       }),
     );

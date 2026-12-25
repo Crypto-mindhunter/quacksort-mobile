@@ -9,7 +9,7 @@
 
 ## Audit baseline
 
-- Current baseline: `v1.0.30`
+- Current baseline: `v1.0.31`
 - TypeScript and Expo Android prebuild pass.
 - Demo photos, people, and albums are removed from initial app state.
 - Native ONNX Runtime starts lazily and is linked for Android.
@@ -64,8 +64,10 @@ Completed:
   download progress, checksum status, and release link.
 - Matched notebook thumbnail behavior: 1.5x square crop, edge replication,
   112 x 112 JPEG, and largest-area face selected as the person avatar.
-- Removed the unused 106-point model from persistent mobile storage; recognition
-  and thumbnails do not depend on that output.
+- Added the `2d106det.onnx` session for notebook cell 14 avatar-quality ranking:
+  pose, eye openness/EAR, sharpness, centroid cohesion, confidence, size, and
+  border clearance. Eligible eye/pose candidates are preferred, with largest
+  area retained as the final tie-break/fallback.
 - Added explicit album creation modes and automatic best-photo selection.
 - Removed the six-photo person-gallery cap.
 

@@ -11,7 +11,7 @@ synchronization and as a reference implementation of the notebook pipeline.
 
 ## Current release
 
-- Application version: `1.0.30`
+- Application version: `1.0.31`
 - Android application ID: `com.quacksort.mobile`
 - Target test device: Pixel-class Android phones
 - Demo APK architecture: `arm64-v8a`
@@ -180,10 +180,11 @@ The mobile pipeline in `src/sortingEngine.ts` performs:
 9. Cluster recurring embeddings and retain stable centroids.
 10. Persist completed faces, person assignments, confidence, and quality data.
 
-The official archive includes `2d106det.onnx`, but the notebook-derived pipeline
-does not use the 106-point output for clustering or thumbnails. Thumbnails are
-selected from detector boxes, not 106 landmarks. QuackSort therefore does not
-copy that unused model into persistent app storage.
+The official archive includes `2d106det.onnx`. QuackSort runs it for avatar
+selection only. Recognition and clustering still use the detector's five
+points and ArcFace embedding; the 106 points rank candidate thumbnails by pose,
+eye openness, sharpness, centroid similarity, confidence, size, and border
+clearance.
 
 Clustering reuses a single pair-similarity pass and mergeable photo sets instead
 of repeatedly recomputing cosine distances and rebuilding component metadata.
@@ -197,7 +198,8 @@ Face thumbnails now follow the notebook crop:
 3. Build an exact square centered on the face.
 4. Replicate edge pixels when the crop leaves the image.
 5. Resize to 112 x 112 JPEG at 82% quality.
-6. Choose the largest-area face as each person's avatar, matching the backend.
+6. Rank eligible faces using notebook weights; largest area is the final
+   tie-break/fallback.
 
 The crop is produced directly from the already-decoded 640 px working image in
 memory, avoiding a second full-size decode and temporary crop file.

@@ -16,12 +16,11 @@ const MODEL_URL =
 const MODEL_ZIP_SIZE = 288_621_354;
 const MODEL_ZIP_SHA256 =
   '80ffe37d8a5940d59a7384c201a2a38d4741f2f3c51eef46ebb28218a7b0ca2f';
-const MODEL_NAMES = ['det_10g.onnx', 'w600k_r50.onnx'] as const;
-const LEGACY_UNUSED_MODEL_NAMES = ['2d106det.onnx'] as const;
+const MODEL_NAMES = ['det_10g.onnx', 'w600k_r50.onnx', '2d106det.onnx'] as const;
 const MODEL_METADATA_NAMES = ['MODEL.LICENSE', 'manifest.json'] as const;
 const MODEL_DIRECTORY = new Directory(Paths.document, 'quacksort-models', 'buffalo_l');
 const MODEL_STATUS_FILE = new File(MODEL_DIRECTORY, 'ready.json');
-const MODEL_VERSION = 'buffalo_l@model-zoo-2026-09-03+notebook-baseline-v7';
+const MODEL_VERSION = 'buffalo_l@model-zoo-2026-09-03+notebook-baseline-v8';
 const PHOTO_TIMEOUT_MS = 45_000;
 type JpegCodec = typeof jpeg & {
   encode: (
@@ -50,10 +49,12 @@ type FaceObservation = {
   score: number;
   thumbnailUri?: string;
   area: number;
+  avatarMetrics?: LocalSortState['facesByPhoto'][string][number]['avatarMetrics'];
 };
 
 let detectorSession: InferenceSession | null = null;
 let recognitionSession: InferenceSession | null = null;
+let landmarkSession: InferenceSession | null = null;
 let ortModule: typeof import('onnxruntime-react-native') | null = null;
 
 async function getOrtModule(): Promise<typeof import('onnxruntime-react-native')> {
@@ -222,10 +223,10 @@ function nms(faces: FaceDetection[], threshold = 0.4): FaceDetection[] {
 }
 
 async function loadSessions(): Promise<
-  [InferenceSession, InferenceSession]
+  [InferenceSession, InferenceSession, InferenceSession]
 > {
-  if (detectorSession && recognitionSession) {
-    return [detectorSession, recognitionSession];
+  if (detectorSession && recognitionSession && landmarkSession) {
+    return [detectorSession, recognitionSession, landmarkSession];
   }
   const { InferenceSession: RuntimeInferenceSession } = await getOrtModule();
   const attempts: Array<{
@@ -273,6 +274,7 @@ async function loadSessions(): Promise<
   for (const attempt of attempts) {
     let detector: InferenceSession | null = null;
     let recognition: InferenceSession | null = null;
+    let landmark: InferenceSession | null = null;
     try {
       detector = await RuntimeInferenceSession.create(
         new File(MODEL_DIRECTORY, 'det_10g.onnx').uri,
@@ -282,23 +284,29 @@ async function loadSessions(): Promise<
         new File(MODEL_DIRECTORY, 'w600k_r50.onnx').uri,
         attempt.options,
       );
+      landmark = await RuntimeInferenceSession.create(
+        new File(MODEL_DIRECTORY, '2d106det.onnx').uri,
+        attempt.options,
+      );
       detectorSession = detector;
       recognitionSession = recognition;
+      landmarkSession = landmark;
       console.info(`QuackSort inference provider: ${attempt.name}`);
       break;
     } catch (error) {
       lastError = error;
       detector?.release();
       recognition?.release();
+      landmark?.release();
       console.warn(`Could not initialize ${attempt.name}`, error);
     }
   }
-  if (!detectorSession || !recognitionSession) {
+  if (!detectorSession || !recognitionSession || !landmarkSession) {
     throw lastError instanceof Error
       ? lastError
       : new Error('Could not initialize on-device inference.');
   }
-  return [detectorSession, recognitionSession];
+  return [detectorSession, recognitionSession, landmarkSession];
 }
 
 async function createFaceThumbnail(
@@ -306,7 +314,7 @@ async function createFaceThumbnail(
   face: FaceDetection,
   photoId: string,
   faceIndex: number,
-): Promise<string | undefined> {
+): Promise<{ uri: string; sharpness: number } | undefined> {
   const width = face.box[2] - face.box[0];
   const height = face.box[3] - face.box[1];
   const side = Math.round(Math.max(width, height) * 1.5);
@@ -341,7 +349,132 @@ async function createFaceThumbnail(
   directory.create({ idempotent: true, intermediates: true });
   const target = new File(directory, `${photoId}-${faceIndex}.jpg`);
   await target.write(new Uint8Array(encoded.data));
-  return target.uri;
+  const grayscale = new Uint8Array(112 * 112);
+  for (let pixel = 0; pixel < grayscale.length; pixel += 1) {
+    grayscale[pixel] = Math.round(
+      rgba[pixel * 4] * 0.299 +
+      rgba[pixel * 4 + 1] * 0.587 +
+      rgba[pixel * 4 + 2] * 0.114,
+    );
+  }
+  let laplacianSum = 0;
+  let laplacianSquares = 0;
+  let laplacianCount = 0;
+  for (let y = 1; y < 111; y += 1) {
+    for (let x = 1; x < 111; x += 1) {
+      const center = grayscale[y * 112 + x];
+      const laplacian =
+        grayscale[(y - 1) * 112 + x] +
+        grayscale[(y + 1) * 112 + x] +
+        grayscale[y * 112 + x - 1] +
+        grayscale[y * 112 + x + 1] -
+        4 * center;
+      laplacianSum += laplacian;
+      laplacianSquares += laplacian * laplacian;
+      laplacianCount += 1;
+    }
+  }
+  const variance =
+    laplacianCount > 0
+      ? laplacianSquares / laplacianCount -
+        (laplacianSum / laplacianCount) ** 2
+      : 0;
+  return {
+    uri: target.uri,
+    sharpness: Math.max(0, Math.min(1, (variance - 40) / 210)),
+  };
+}
+
+function poseScore(landmarks: number[][]): number {
+  if (landmarks.length !== 5) return 0.5;
+  const [leftEye, rightEye, nose, leftMouth, rightMouth] = landmarks;
+  const eyeMidX = (leftEye[0] + rightEye[0]) / 2;
+  const eyeDistance =
+    Math.hypot(rightEye[0] - leftEye[0], rightEye[1] - leftEye[1]) + 1e-6;
+  const noseOffset = Math.abs(nose[0] - eyeMidX) / eyeDistance;
+  const mouthSymmetry =
+    Math.abs(
+      (nose[0] - leftMouth[0]) -
+      (rightMouth[0] - nose[0]),
+    ) / eyeDistance;
+  return Math.max(
+    0,
+    Math.min(1, 1 - 0.9 * noseOffset - 0.6 * mouthSymmetry),
+  );
+}
+
+async function landmarkMetrics(
+  image: RawImage,
+  face: FaceDetection,
+  session: InferenceSession,
+): Promise<{ eye: number; minimumEar: number } | null> {
+  const { Tensor } = await getOrtModule();
+  const width = face.box[2] - face.box[0];
+  const height = face.box[3] - face.box[1];
+  const centerX = (face.box[0] + face.box[2]) / 2;
+  const centerY = (face.box[1] + face.box[3]) / 2;
+  const scale = 192 / (Math.max(width, height) * 1.5);
+  if (!Number.isFinite(scale) || scale <= 0) return null;
+  const input = new Float32Array(3 * 192 * 192);
+  const channelSize = 192 * 192;
+  for (let y = 0; y < 192; y += 1) {
+    for (let x = 0; x < 192; x += 1) {
+      const sourceX = (x - 96) / scale + centerX;
+      const sourceY = (y - 96) / scale + centerY;
+      const pixel = y * 192 + x;
+      if (
+        sourceX < 0 ||
+        sourceY < 0 ||
+        sourceX >= image.width ||
+        sourceY >= image.height
+      ) {
+        input[pixel] = -127.5 / 128;
+        input[channelSize + pixel] = -127.5 / 128;
+        input[2 * channelSize + pixel] = -127.5 / 128;
+        continue;
+      }
+      const px = Math.round(sourceX);
+      const py = Math.round(sourceY);
+      const source = (py * image.width + px) * 4;
+      input[pixel] = (image.rgba[source] - 127.5) / 128;
+      input[channelSize + pixel] = (image.rgba[source + 1] - 127.5) / 128;
+      input[2 * channelSize + pixel] =
+        (image.rgba[source + 2] - 127.5) / 128;
+    }
+  }
+  const tensor = new Tensor('float32', input, [1, 3, 192, 192]);
+  const result = await session.run(
+    { [session.inputNames[0]]: tensor },
+    session.outputNames,
+  );
+  const values = Array.from(
+    (result[session.outputNames[0]] as OrtTensor).data as Float32Array,
+  );
+  if (values.length < 212) return null;
+  const points = Array.from({ length: 106 }, (_, index) => [
+    (values[index * 2] + 1) * 96,
+    (values[index * 2 + 1] + 1) * 96,
+  ]);
+  const distance = (first: number, second: number) =>
+    Math.hypot(
+      points[first][0] - points[second][0],
+      points[first][1] - points[second][1],
+    );
+  const leftWidth = Math.max(distance(35, 39), 1e-6);
+  const rightWidth = Math.max(distance(89, 93), 1e-6);
+  const leftEar =
+    (distance(41, 36) + distance(40, 33) + distance(42, 37)) /
+    3 /
+    leftWidth;
+  const rightEar =
+    (distance(95, 90) + distance(94, 87) + distance(96, 91)) /
+    3 /
+    rightWidth;
+  const minimumEar = Math.min(leftEar, rightEar);
+  return {
+    eye: Math.max(0, Math.min(1, (minimumEar - 0.18) / 0.16)),
+    minimumEar,
+  };
 }
 
 async function detectFaces(image: RawImage, session: InferenceSession): Promise<{
@@ -466,6 +599,61 @@ export function localClusterConfidence(
   return Math.round(Math.max(0, Math.min(100, average * 100)));
 }
 
+export function localClusterAvatar(
+  facesByPhoto: LocalSortState['facesByPhoto'],
+  clusterId: number,
+): string | undefined {
+  const faces = Object.values(facesByPhoto)
+    .flat()
+    .filter((face) => face.cluster === clusterId && face.thumbnailUri);
+  if (!faces.length) return undefined;
+  const centroid = normalizedCentroidForFaces(faces.map((face) => face.embedding));
+  const ranked = faces
+    .map((face) => {
+      const metrics = face.avatarMetrics;
+      const centroidScore = centroid.length
+        ? Math.max(0, Math.min(1, (cosine(face.embedding, centroid) + 1) / 2))
+        : 0.5;
+      const total =
+        0.22 * (metrics?.pose ?? 0.5) +
+        0.22 * (metrics?.eye ?? 0) +
+        0.17 * (metrics?.sharpness ?? 0) +
+        0.15 * centroidScore +
+        0.09 * (metrics?.confidence ?? face.score ?? 0) +
+        0.08 * (metrics?.size ?? 0) +
+        0.07 * (metrics?.border ?? 0);
+      return {
+        face,
+        total,
+        centroid: centroidScore,
+        eligible:
+          metrics?.minimumEar !== null &&
+          metrics?.minimumEar !== undefined &&
+          metrics.minimumEar >= 0.22 &&
+          metrics.pose >= 0.65,
+      };
+    });
+  const eligible = ranked.filter((candidate) => candidate.eligible);
+  const candidates = eligible.length ? eligible : ranked;
+  candidates.sort(
+    (left, right) =>
+      right.total - left.total ||
+      right.centroid - left.centroid ||
+      (right.face.area || 0) - (left.face.area || 0),
+  );
+  return candidates[0]?.face.thumbnailUri;
+}
+
+function normalizedCentroidForFaces(embeddings: number[][]): number[] {
+  if (!embeddings.length) return [];
+  const centroid = Array.from({ length: embeddings[0].length }, (_, dimension) =>
+    embeddings.reduce((sum, embedding) => sum + embedding[dimension], 0) /
+    embeddings.length,
+  );
+  const norm = Math.sqrt(centroid.reduce((sum, value) => sum + value * value, 0));
+  return norm ? centroid.map((value) => value / norm) : centroid;
+}
+
 function qualityScore(image: RawImage, faces: FaceDetection[]): number {
   let luminanceSum = 0;
   let luminanceSquared = 0;
@@ -493,10 +681,6 @@ function qualityScore(image: RawImage, faces: FaceDetection[]): number {
 
 export function sortingResourcesReady(): boolean {
   if (Platform.OS === 'web') return false;
-  LEGACY_UNUSED_MODEL_NAMES.forEach((name) => {
-    const file = new File(MODEL_DIRECTORY, name);
-    if (file.exists) file.delete();
-  });
   return MODEL_STATUS_FILE.exists && MODEL_NAMES.every((name) =>
     new File(MODEL_DIRECTORY, name).exists,
   );
@@ -621,7 +805,7 @@ export async function sortPhotosOnDevice(
       },
     };
   }
-  const [detector, recognition] = await loadSessions();
+  const [detector, recognition, landmark] = await loadSessions();
   const observations: FaceObservation[] = [];
   const results = new Map<string, ApiPhoto>();
   let completed = 0;
@@ -668,6 +852,7 @@ export async function sortPhotosOnDevice(
         thumbnailUri: item.thumbnailUri,
         score: item.score,
         area: item.area,
+        avatarMetrics: item.avatarMetrics,
       }));
     }
     const result: LocalSortResult = {
@@ -758,6 +943,40 @@ export async function sortPhotosOnDevice(
           ),
         ]);
         await waitForControl();
+        onProgress(
+          Math.floor(baseProgress + 80 / pending.length * (0.9)),
+          `Choosing the best avatar for face ${faceIndex + 1}/${detection.faces.length}`,
+        );
+        let landmarks106: { eye: number; minimumEar: number } | null = null;
+        try {
+          landmarks106 = await Promise.race([
+            landmarkMetrics(detectorImage, face, landmark),
+            new Promise<never>((_, reject) =>
+              setTimeout(
+                () => reject(new Error('Avatar landmark analysis timed out')),
+                PHOTO_TIMEOUT_MS,
+              ),
+            ),
+          ]);
+        } catch (error) {
+          console.warn(
+            `Could not run 106-point avatar analysis for ${photo.original_name}`,
+            error,
+          );
+        }
+        const thumbnail = await createFaceThumbnail(
+          decoded.image,
+          face,
+          photo.id,
+          faceIndex,
+        );
+        const faceWidth = face.box[2] - face.box[0];
+        const faceHeight = face.box[3] - face.box[1];
+        const borderTouches =
+          Number(face.box[0] <= 3) +
+          Number(face.box[1] <= 3) +
+          Number(face.box[2] >= decoded.image.width - 3) +
+          Number(face.box[3] >= decoded.image.height - 3);
         photoObservations.push({
           photoId: photo.id,
           embedding,
@@ -766,12 +985,19 @@ export async function sortPhotosOnDevice(
           area:
             (face.box[2] - face.box[0]) *
             (face.box[3] - face.box[1]),
-          thumbnailUri: await createFaceThumbnail(
-            decoded.image,
-            face,
-            photo.id,
-            faceIndex,
-          ),
+          thumbnailUri: thumbnail?.uri,
+          avatarMetrics: {
+            pose: poseScore(landmarks),
+            eye: landmarks106?.eye || 0,
+            sharpness: thumbnail?.sharpness || 0,
+            confidence: Math.max(0, Math.min(1, face.score)),
+            size: Math.max(
+              0,
+              Math.min(1, Math.min(faceWidth, faceHeight) / 224),
+            ),
+            border: 1 - borderTouches / 4,
+            minimumEar: landmarks106?.minimumEar ?? null,
+          },
         });
       }
       observations.push(...photoObservations);
@@ -786,6 +1012,7 @@ export async function sortPhotosOnDevice(
         thumbnailUri: item.thumbnailUri,
         score: item.score,
         area: item.area,
+        avatarMetrics: item.avatarMetrics,
       }));
     } catch (error) {
       if (error instanceof LocalSortCancelledError) throw error;

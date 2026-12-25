@@ -10,6 +10,15 @@ export type StoredFace = {
   thumbnailUri?: string;
   score?: number;
   area?: number;
+  avatarMetrics?: {
+    pose: number;
+    eye: number;
+    sharpness: number;
+    confidence: number;
+    size: number;
+    border: number;
+    minimumEar: number | null;
+  };
 };
 
 export type LocalSortState = {
