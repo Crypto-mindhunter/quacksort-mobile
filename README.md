@@ -11,7 +11,7 @@ synchronization and as a reference implementation of the notebook pipeline.
 
 ## Current release
 
-- Application version: `1.0.26`
+- Application version: `1.0.27`
 - Android application ID: `com.quacksort.mobile`
 - Target test device: Pixel-class Android phones
 - Demo APK architecture: `arm64-v8a`
@@ -21,6 +21,26 @@ synchronization and as a reference implementation of the notebook pipeline.
 The latest APK is published under
 [GitHub Releases](https://github.com/Crypto-mindhunter/quacksort-mobile/releases).
 APK updates are also available from **More > Check for updates**.
+
+## Stable and Lab installations
+
+The repository publishes two Android applications that can be installed
+side-by-side:
+
+| Channel | Branch | Android app ID | Release tags | Purpose |
+| --- | --- | --- | --- | --- |
+| Stable | `main` | `com.quacksort.mobile` | `v1.2.3` | Validated user build |
+| Lab | `demo-apk` | `com.quacksort.mobile.lab` | `lab-v1.2.3-b45` | Experimental/device-testing build |
+
+Pushes to `demo-apk` build **QuackSort Lab**. After testing, promote the
+validated changes to `main` to build **QuackSort**. Android gives each package a
+separate photo, model, and gallery storage area.
+
+In-app updates stay inside the current channel: Lab never downloads a stable
+APK, and stable never downloads a Lab APK. Lab releases include a GitHub run
+number so repeated test builds can update without changing the displayed app
+version every time. Lab releases are marked as prereleases, preserving the
+stable `/releases/latest` endpoint for older stable app versions.
 
 ## User workflow
 

@@ -82,7 +82,11 @@ import { PhotoMosaic } from './src/PhotoMosaic';
 import { colors } from './src/theme';
 import { SmartImage } from './src/ui/SmartImage';
 import packageInfo from './package.json';
-import { checkForAppUpdate, downloadAndInstallAppUpdate } from './src/updates';
+import {
+  APP_DISPLAY_NAME,
+  checkForAppUpdate,
+  downloadAndInstallAppUpdate,
+} from './src/updates';
 import {
   clearAllLocalPhotos,
   clearTemporaryFiles,
@@ -1467,13 +1471,13 @@ function MoreScreen({
       if (!update.available) {
         Alert.alert(
           'You are up to date',
-          `QuackSort ${update.currentVersion} is the latest available version.`,
+          `${APP_DISPLAY_NAME} ${update.currentVersion} is the latest available version.`,
         );
         return;
       }
 
       Alert.alert(
-        `QuackSort ${update.latestVersion} is available`,
+        `${APP_DISPLAY_NAME} ${update.latestVersion} is available`,
         `${Math.round(update.apkSize / 1024 / 1024)} MB\n\n${update.releaseNotes}\n\nThe app will download the APK and then open Android’s installer. Your local photos stay on this device.`,
         [
           { text: 'Later', style: 'cancel' },
@@ -1500,7 +1504,7 @@ function MoreScreen({
             text: 'Open GitHub releases',
             onPress: () =>
               void Linking.openURL(
-                'https://github.com/Crypto-mindhunter/quacksort-mobile/releases/latest',
+                'https://github.com/Crypto-mindhunter/quacksort-mobile/releases',
               ),
           },
           { text: 'Cancel', style: 'cancel' },
@@ -1522,7 +1526,7 @@ function MoreScreen({
       subtitle:
         updateProgress !== null
           ? 'Android will open the installer when the download finishes'
-          : `Installed version ${packageInfo.version}`,
+          : `${APP_DISPLAY_NAME} ${packageInfo.version}`,
       icon: Download,
       action: () => void checkForUpdates(),
     },

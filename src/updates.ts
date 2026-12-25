@@ -5,7 +5,15 @@ import { Linking, Platform } from 'react-native';
 import { sha256File } from 'quacksort-file-hash';
 
 const RELEASES_ENDPOINT =
-  'https://api.github.com/repos/Crypto-mindhunter/quacksort-mobile/releases/latest';
+  'https://api.github.com/repos/Crypto-mindhunter/quacksort-mobile/releases?per_page=100';
+export const APP_VARIANT =
+  process.env.EXPO_PUBLIC_APP_VARIANT === 'lab' ? 'lab' : 'stable';
+export const APP_DISPLAY_NAME =
+  APP_VARIANT === 'lab' ? 'QuackSort Lab' : 'QuackSort';
+const CURRENT_BUILD_ID = Number.parseInt(
+  process.env.EXPO_PUBLIC_BUILD_ID || '0',
+  10,
+) || 0;
 
 type GitHubRelease = {
   tag_name: string;
@@ -29,6 +37,7 @@ export type AppUpdate = {
   releaseNotes: string;
   apkSize: number;
   digest: string | null;
+  releaseTag: string;
 };
 
 function versionParts(version: string): number[] {
@@ -51,6 +60,21 @@ export function isNewerVersion(currentVersion: string, latestVersion: string): b
   return false;
 }
 
+function parseRelease(release: GitHubRelease): {
+  version: string;
+  buildId: number;
+} | null {
+  const pattern = APP_VARIANT === 'lab'
+    ? /^lab-v(\d+\.\d+\.\d+)-b(\d+)$/
+    : /^v(\d+\.\d+\.\d+)$/;
+  const match = release.tag_name.match(pattern);
+  if (!match) return null;
+  return {
+    version: match[1],
+    buildId: Number.parseInt(match[2] || '0', 10) || 0,
+  };
+}
+
 export async function checkForAppUpdate(currentVersion: string): Promise<AppUpdate> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 12_000);
@@ -67,9 +91,44 @@ export async function checkForAppUpdate(currentVersion: string): Promise<AppUpda
       throw new Error(`GitHub update check failed (${response.status})`);
     }
 
-    const release = (await response.json()) as GitHubRelease;
-    const latestVersion = release.tag_name.replace(/^v/, '');
+    const releases = (await response.json()) as GitHubRelease[];
+    const parsed = releases
+      .map((release) => ({ release, parsed: parseRelease(release) }))
+      .filter(
+        (item): item is {
+          release: GitHubRelease;
+          parsed: { version: string; buildId: number };
+        } => item.parsed !== null,
+      )
+      .sort((left, right) => {
+        if (left.parsed.version !== right.parsed.version) {
+          return isNewerVersion(left.parsed.version, right.parsed.version) ? -1 : 1;
+        }
+        return right.parsed.buildId - left.parsed.buildId;
+      });
+    const latest = parsed[0];
+    if (!latest) {
+      return {
+        available: false,
+        currentVersion,
+        latestVersion: currentVersion,
+        releaseUrl: 'https://github.com/Crypto-mindhunter/quacksort-mobile/releases',
+        downloadUrl: 'https://github.com/Crypto-mindhunter/quacksort-mobile/releases',
+        releaseNotes: `No ${APP_DISPLAY_NAME} release is available yet.`,
+        apkSize: 0,
+        digest: null,
+        releaseTag: '',
+      };
+    }
+    const release = latest.release;
+    const latestVersion = latest.parsed.version;
     const apkAsset = release.assets.find((asset) => asset.name.endsWith('.apk'));
+    const newerVersion = isNewerVersion(currentVersion, latestVersion);
+    const available =
+      newerVersion ||
+      (APP_VARIANT === 'lab' &&
+        latestVersion === currentVersion &&
+        latest.parsed.buildId > CURRENT_BUILD_ID);
 
     return {
       available: isNewerVersion(currentVersion, latestVersion),
@@ -80,6 +139,7 @@ export async function checkForAppUpdate(currentVersion: string): Promise<AppUpda
       releaseNotes: release.body || 'Performance and reliability improvements.',
       apkSize: apkAsset?.size || 0,
       digest: apkAsset?.digest?.replace(/^sha256:/, '') || null,
+      releaseTag: release.tag_name,
     };
   } finally {
     clearTimeout(timeout);
@@ -95,7 +155,10 @@ export async function downloadAndInstallAppUpdate(
     return;
   }
 
-  const destination = new File(Paths.cache, `QuackSort-v${update.latestVersion}.apk`);
+  const destination = new File(
+    Paths.cache,
+    `${APP_DISPLAY_NAME.replace(' ', '-')}-${update.releaseTag}.apk`,
+  );
   let downloaded: File | null = null;
   let lastError: unknown;
   for (let attempt = 1; attempt <= 2; attempt += 1) {

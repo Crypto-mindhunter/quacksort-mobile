@@ -47,6 +47,19 @@ This APK:
 The `buffalo_l` model is for research/non-commercial demo use. Confirm suitable
 licensing before commercial distribution.
 
+## Stable and Lab branches
+
+- Pushes to `demo-apk` build `com.quacksort.mobile.lab` as **QuackSort Lab**
+  and publish `lab-v<version>-b<run-number>` as a GitHub prerelease.
+- Pushes to `main` build `com.quacksort.mobile` as **QuackSort** and publish
+  `v<version>`.
+- Different Android package IDs allow both APKs to coexist on one device.
+- Each app has isolated private photo, embedding, model, and gallery storage.
+- `src/updates.ts` filters releases by channel so an APK cannot cross-install.
+- Promote a Lab build only after target-device checks pass.
+- Before promotion, ensure the package/app version is new; stable release tags
+  are immutable.
+
 ## Build an internal live-data APK
 
 1. Sign in to Expo: `npx --yes eas-cli@latest login`
@@ -60,15 +73,16 @@ The result is a signed, installable APK suitable for internal testing.
 
 The repository includes `.github/workflows/android-apk-release.yml`.
 
-Every push to `demo-apk` builds a standalone APK, creates a versioned GitHub
-Release, and reuses the Gradle cache. The workflow:
+Every push to `demo-apk` builds QuackSort Lab, while every push to `main` builds
+the stable QuackSort APK. Both paths create GitHub Releases and reuse the Gradle
+cache. The workflow:
 
 1. Uses Node 26 and Java 17.
 2. Installs the locked dependencies with `npm ci`.
 3. Runs Expo prebuild for Android.
 4. Sets Gradle to 2 GiB heap and 1 GiB metaspace.
 5. Builds release `arm64-v8a` for the Pixel target.
-6. Creates `QuackSort-v<version>.apk`.
+6. Creates a channel-specific APK filename and release tag.
 7. Publishes the APK to GitHub Releases with release-asset SHA-256 metadata.
 
 The release tag comes from `package.json` unless a manual tag is supplied.

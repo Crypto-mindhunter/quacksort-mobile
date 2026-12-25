@@ -9,7 +9,7 @@
 
 ## Audit baseline
 
-- Current baseline: `v1.0.26`
+- Current baseline: `v1.0.27`
 - TypeScript and Expo Android prebuild pass.
 - Demo photos, people, and albums are removed from initial app state.
 - Native ONNX Runtime starts lazily and is linked for Android.
@@ -17,6 +17,8 @@
   operations falling back to CPU.
 - Foreground/background progress is retained across tab switching and reflected
   in a live notification with completion/failure results.
+- Stable and Lab use distinct Android package IDs and isolated GitHub Release
+  update channels so both apps can be installed together.
 - Real-device face sorting, hardware-provider delegation, and the new local
   controls still require Pixel timing and memory validation.
 

@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - demo-apk
+      - main
     paths-ignore:
       - '**.md'
       - 'backend/**'
@@ -31,6 +32,7 @@ permissions:
 
 env:
   APK_BUILD_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.build_mode || 'demo' }}
+  APP_VARIANT: ${{ github.ref_name == 'main' && 'stable' || 'lab' }}
 
 jobs:
   build-apk:
@@ -76,8 +78,11 @@ jobs:
           CI: "1"
           EXPO_PUBLIC_DEMO_MODE: ${{ env.APK_BUILD_MODE == 'demo' && 'true' || 'false' }}
           EXPO_PUBLIC_API_URL: ${{ inputs.api_url }}
+          EXPO_PUBLIC_APP_VARIANT: ${{ env.APP_VARIANT }}
+          EXPO_PUBLIC_BUILD_ID: ${{ github.run_number }}
         run: |
           npx expo prebuild --platform android --no-install
+          node scripts/configure-android-variant.cjs
           sed -i '/^org.gradle.jvmargs=/d' android/gradle.properties
           printf '\norg.gradle.jvmargs=-Xmx2048m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8\n' >> android/gradle.properties
 
@@ -86,6 +91,8 @@ jobs:
         env:
           EXPO_PUBLIC_DEMO_MODE: ${{ env.APK_BUILD_MODE == 'demo' && 'true' || 'false' }}
           EXPO_PUBLIC_API_URL: ${{ inputs.api_url }}
+          EXPO_PUBLIC_APP_VARIANT: ${{ env.APP_VARIANT }}
+          EXPO_PUBLIC_BUILD_ID: ${{ github.run_number }}
         run: |
           chmod +x gradlew
           if [ "$APK_BUILD_MODE" = "demo" ]; then
@@ -100,23 +107,42 @@ jobs:
           RELEASE_TAG="${{ inputs.release_tag }}"
           if [ -z "$RELEASE_TAG" ]; then
             VERSION="$(node -p "require('./package.json').version")"
-            RELEASE_TAG="v$VERSION"
+            if [ "$APP_VARIANT" = "lab" ]; then
+              RELEASE_TAG="lab-v$VERSION-b$GITHUB_RUN_NUMBER"
+            else
+              RELEASE_TAG="v$VERSION"
+            fi
           fi
           echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
-          cp android/app/build/outputs/apk/release/app-release.apk "QuackSort-$RELEASE_TAG.apk"
+          if [ "$APP_VARIANT" = "lab" ]; then
+            APP_NAME="QuackSort-Lab"
+          else
+            APP_NAME="QuackSort"
+          fi
+          cp android/app/build/outputs/apk/release/app-release.apk "$APP_NAME-$RELEASE_TAG.apk"
+          echo "apk=$APP_NAME-$RELEASE_TAG.apk" >> "$GITHUB_OUTPUT"
 
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ steps.prepare.outputs.tag }}
+          APK_PATH: ${{ steps.prepare.outputs.apk }}
         run: |
           CHANGE_SUMMARY="$(git log -1 --pretty=%s)"
           BUILD_SUMMARY="Standalone UI demo; no backend required."
           if [ "$APK_BUILD_MODE" = "live" ]; then
             BUILD_SUMMARY="Live API build."
           fi
-          RELEASE_NOTES="$(printf "What's new: %s\n\nBuild mode: %s %s\nPhotos and gallery data remain on the device." "$CHANGE_SUMMARY" "$APK_BUILD_MODE" "$BUILD_SUMMARY")"
-          gh release create "$RELEASE_TAG" "QuackSort-$RELEASE_TAG.apk" \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "QuackSort $RELEASE_TAG" \
-            --notes "$RELEASE_NOTES"
+          RELEASE_NOTES="$(printf "What's new: %s\n\nApp channel: %s\nBuild mode: %s %s\nPhotos and gallery data remain on the device." "$CHANGE_SUMMARY" "$APP_VARIANT" "$APK_BUILD_MODE" "$BUILD_SUMMARY")"
+          if [ "$APP_VARIANT" = "lab" ]; then
+            gh release create "$RELEASE_TAG" "$APK_PATH" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "QuackSort Lab $RELEASE_TAG" \
+              --notes "$RELEASE_NOTES" \
+              --prerelease
+          else
+            gh release create "$RELEASE_TAG" "$APK_PATH" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "QuackSort $RELEASE_TAG" \
+              --notes "$RELEASE_NOTES"
+          fi
