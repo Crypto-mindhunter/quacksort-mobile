@@ -1,4 +1,5 @@
 from pathlib import Path
+import numpy as np
 
 from fastapi.testclient import TestClient
 
@@ -128,3 +129,64 @@ def test_unsorted_photo_is_visible_before_sorting(tmp_path: Path) -> None:
     assert photo["status"] == "pending"
     assert photo["id"]
     assert photo["thumbnail_url"].endswith(photo["id"])
+
+
+def test_mobile_identity_templates_and_corrections(client: TestClient) -> None:
+    from backend import api
+
+    event = client.post(
+        "/api/events",
+        json={"name": "Identity review", "invite_code": "IDENT1"},
+    ).json()
+    enrollment_dir = api.storage.event_root(event["id"]) / "Enrollments"
+    enrollment_dir.mkdir(parents=True, exist_ok=True)
+    np.save(enrollment_dir / "person.npy", np.array([1.0, 0.0, 0.0], dtype=np.float32))
+    atomic_json(
+        enrollment_dir / "enrollments.json",
+        {
+            "version": 1,
+            "people": [
+                {
+                    "id": "person-1",
+                    "name": "Alex Smith",
+                    "embedding_path": "Enrollments/person.npy",
+                    "_face_quality": 0.9,
+                }
+            ],
+        },
+    )
+
+    templates = client.get(
+        f"/api/events/{event['id']}/identity-templates"
+    )
+    assert templates.status_code == 200
+    assert templates.json() == [
+        {
+            "id": "person-1",
+            "name": "Alex Smith",
+            "embedding": [1.0, 0.0, 0.0],
+            "quality": 0.9,
+        }
+    ]
+
+    correction = client.post(
+        f"/api/events/{event['id']}/identity-corrections",
+        json={
+            "cluster_id": 7,
+            "enrollment_id": "person-1",
+            "decision": "confirm",
+            "alias": "Alex",
+            "client_id": "pixel-test",
+        },
+    )
+    assert correction.status_code == 201
+    corrections = client.get(
+        f"/api/events/{event['id']}/identity-corrections"
+    ).json()
+    assert corrections[-1]["cluster_id"] == 7
+    assert corrections[-1]["alias"] == "Alex"
+    assert "photo" not in corrections[-1]
+    refreshed_templates = client.get(
+        f"/api/events/{event['id']}/identity-templates"
+    ).json()
+    assert refreshed_templates[0]["name"] == "Alex"

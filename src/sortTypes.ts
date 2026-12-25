@@ -1,3 +1,9 @@
+import type {
+  IdentityCorrection,
+  IdentityMatch,
+  IdentitySuggestion,
+} from './identityTypes';
+
 export type StoredFace = {
   embedding: number[];
   cluster: number;
@@ -10,6 +16,9 @@ export type LocalSortState = {
   facesByPhoto: Record<string, StoredFace[]>;
   centroids: Record<string, number[]>;
   nextClusterId: number;
+  identityMatches?: Record<string, IdentityMatch>;
+  identitySuggestions?: IdentitySuggestion[];
+  identityCorrections?: IdentityCorrection[];
 };
 
 export const emptyLocalSortState = (): LocalSortState => ({
@@ -17,4 +26,7 @@ export const emptyLocalSortState = (): LocalSortState => ({
   facesByPhoto: {},
   centroids: {},
   nextClusterId: 0,
+  identityMatches: {},
+  identitySuggestions: [],
+  identityCorrections: [],
 });

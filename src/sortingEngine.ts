@@ -8,6 +8,8 @@ import type { ApiPhoto } from './api';
 import type { LocalSortState } from './sortTypes';
 import { assignStableClusters, cosine } from './clustering';
 import { resolvePhotoSourceUri } from './localLibrary';
+import { matchEnrollments } from './identityMatching';
+import type { EventEnrollment } from './identityTypes';
 
 const MODEL_URL =
   'https://github.com/deepinsight/insightface/releases/download/model-zoo/buffalo_l.zip';
@@ -591,6 +593,7 @@ export async function sortPhotosOnDevice(
   onProgress: (percent: number, message: string) => void,
   onCheckpoint?: (photos: ApiPhoto[], sortState: LocalSortState) => void,
   control: LocalSortControl = { paused: false, cancelled: false },
+  enrollments: EventEnrollment[] = [],
 ): Promise<LocalSortResult> {
   if (!sortingResourcesReady()) throw new Error('Download the sorting model first.');
   const needsFreshEmbeddings = previousState.modelVersion !== MODEL_VERSION;
@@ -600,8 +603,17 @@ export async function sortPhotosOnDevice(
       (photo.status !== 'done' || needsFreshEmbeddings),
   );
   if (!pending.length) {
+    const identity = matchEnrollments(previousState, enrollments);
     onProgress(100, 'Everything is already sorted');
-    return { photos, sortState: previousState };
+    return {
+      photos,
+      sortState: {
+        ...previousState,
+        identityMatches: identity.matches,
+        identitySuggestions: identity.suggestions,
+        identityCorrections: identity.corrections,
+      },
+    };
   }
   const [detector, recognition] = await loadSessions();
   const observations: FaceObservation[] = [];
@@ -651,15 +663,26 @@ export async function sortPhotosOnDevice(
         score: item.score,
       }));
     }
-    return {
+    const result: LocalSortResult = {
       photos: photos.map((photo) => results.get(photo.id) || photo),
       sortState: {
         modelVersion: MODEL_VERSION,
         facesByPhoto: retainedFaces,
         centroids: recalculateLocalCentroids(retainedFaces),
         nextClusterId,
+        identityMatches: previousState.identityMatches || {},
+        identitySuggestions: previousState.identitySuggestions || [],
+        identityCorrections: previousState.identityCorrections || [],
       },
     };
+    const identity = matchEnrollments(result.sortState, enrollments);
+    result.sortState = {
+      ...result.sortState,
+      identityMatches: identity.matches,
+      identitySuggestions: identity.suggestions,
+      identityCorrections: identity.corrections,
+    };
+    return result;
   }
   const waitForControl = async () => {
     while (control.paused && !control.cancelled) {

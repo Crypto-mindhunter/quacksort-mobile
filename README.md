@@ -11,7 +11,7 @@ synchronization and as a reference implementation of the notebook pipeline.
 
 ## Current release
 
-- Application version: `1.0.27`
+- Application version: `1.0.28`
 - Android application ID: `com.quacksort.mobile`
 - Target test device: Pixel-class Android phones
 - Demo APK architecture: `arm64-v8a`
@@ -57,6 +57,11 @@ stable `/releases/latest` endpoint for older stable app versions.
 9. Pause/resume the local run or cancel it safely from the Sort tab. A cancel
    request waits for the current ONNX stage, then keeps completed photos and
    discards the unfinished photo.
+10. When connected to an event, download event enrollment templates and use
+    notebook-style member evidence to identify matching people.
+11. Review ambiguous suggestions in People, then confirm or reject them.
+12. Sync confirmed aliases and assignment decisions as metadata only; photos
+    and face embeddings remain local.
 
 Initial installs contain no seeded photos, people, or albums.
 
@@ -84,6 +89,11 @@ Initial installs contain no seeded photos, people, or albums.
 - Prevention of two faces from one photo being merged into one person
 - Requirement for recurring evidence before showing a person
 - Stable person IDs and centroids across incremental runs
+- Notebook-equivalent enrollment matching with member-distance evidence
+- Automatic identity assignment when one enrollment is clearly supported
+- Non-blocking ambiguity queue for uncertain event identities
+- Persistent local `Quack` fallback when no enrollment matches
+- Confirm/reject and alias corrections synchronized without photo upload
 - Photo and stage progress
 - 45-second timeout per decode/detection/recognition stage
 - Pause/resume between safe processing stages
@@ -264,7 +274,10 @@ process because of:
 The face inference work currently runs through React Native/ONNX Runtime rather
 than a dedicated native Android worker. Checkpoints are saved every three
 photos, and incomplete progress can therefore be recovered without rerunning
-the full gallery.
+the full gallery. The foreground service persists its last progress in Android
+preferences. When the JavaScript runtime is recreated, QuackSort detects that
+the service has no active JS owner and automatically resumes from the latest
+checkpoint instead of showing an idle button beside an active notification.
 
 ## Application structure
 
@@ -478,6 +491,7 @@ Pixel validation remains required for:
 - Background notification updates while the app is minimized
 - Android 13+ notification permission
 - Restart and checkpoint recovery
+- Notification/runtime reconciliation after Android recreates JavaScript
 - Stable people IDs after incremental sorts
 - APK checksum and installer handoff
 

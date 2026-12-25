@@ -99,6 +99,10 @@ class EventStorage:
         db = self.sorting_db(event_id)
         files = db.get("files", {}) if isinstance(db, dict) else {}
         photos = []
+        identity_corrections = read_json(
+            self.event_root(event_id) / "identity-corrections.json",
+            {"corrections": []},
+        ).get("corrections", [])
         for info in files.values():
             if not isinstance(info, dict):
                 continue
@@ -125,6 +129,7 @@ class EventStorage:
                     "sorted": record.get("last_sort_time"),
                     "photos": photos,
                     "clusters": db.get("clusters", {}),
+                    "identity_corrections": identity_corrections,
                 },
                 sort_keys=True,
                 default=str,
@@ -142,6 +147,7 @@ class EventStorage:
                 ).get("albums", [])
             ),
             "generated_at": utc_now(),
+            "identity_correction_count": len(identity_corrections),
         }
 
     def get_event(self, event_id: str) -> dict[str, Any]:

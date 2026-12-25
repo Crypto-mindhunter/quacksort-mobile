@@ -5,6 +5,7 @@ import { Platform } from 'react-native';
 import type { ApiAlbum, ApiPhoto } from './api';
 import type { Person } from './data';
 import { emptyLocalSortState, type LocalSortState } from './sortTypes';
+import type { EventEnrollment } from './identityTypes';
 
 const LIBRARY_KEY = 'quacksort.local-library.v1';
 const libraryDirectory = Platform.OS === 'web' ? null : new Directory(Paths.document, 'quacksort-gallery');
@@ -18,6 +19,8 @@ type LocalLibraryState = {
   people: Person[];
   sortState: LocalSortState;
   profile: { name: string; avatarUri?: string };
+  eventId?: string;
+  eventEnrollments: EventEnrollment[];
 };
 
 function defaultProfile() {
@@ -25,7 +28,7 @@ function defaultProfile() {
 }
 
 async function readNativeState(): Promise<LocalLibraryState> {
-  if (!manifestFile?.exists) return { photos: [], favoritePhotoIds: [], albums: [], people: [], sortState: emptyLocalSortState(), profile: defaultProfile() };
+  if (!manifestFile?.exists) return { photos: [], favoritePhotoIds: [], albums: [], people: [], sortState: emptyLocalSortState(), profile: defaultProfile(), eventEnrollments: [] };
   const state = JSON.parse(await manifestFile.text()) as Partial<LocalLibraryState>;
   return {
     photos: state.photos || [],
@@ -34,13 +37,15 @@ async function readNativeState(): Promise<LocalLibraryState> {
     people: state.people || [],
     sortState: state.sortState || emptyLocalSortState(),
     profile: state.profile || defaultProfile(),
+    eventId: state.eventId,
+    eventEnrollments: state.eventEnrollments || [],
   };
 }
 
 export async function loadLocalLibrary(): Promise<LocalLibraryState> {
   if (Platform.OS === 'web') {
     const saved = globalThis.localStorage?.getItem(LIBRARY_KEY);
-    if (!saved) return { photos: [], favoritePhotoIds: [], albums: [], people: [], sortState: emptyLocalSortState(), profile: defaultProfile() };
+    if (!saved) return { photos: [], favoritePhotoIds: [], albums: [], people: [], sortState: emptyLocalSortState(), profile: defaultProfile(), eventEnrollments: [] };
     const state = JSON.parse(saved) as Partial<LocalLibraryState>;
     return {
       photos: state.photos || [],
@@ -49,6 +54,8 @@ export async function loadLocalLibrary(): Promise<LocalLibraryState> {
       people: state.people || [],
       sortState: state.sortState || emptyLocalSortState(),
       profile: state.profile || defaultProfile(),
+      eventId: state.eventId,
+      eventEnrollments: state.eventEnrollments || [],
     };
   }
   return readNativeState();

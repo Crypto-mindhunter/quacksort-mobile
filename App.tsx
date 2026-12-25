@@ -5,6 +5,8 @@ import * as ImagePicker from 'expo-image-picker';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import {
   finishSortingService,
+  getSortingServiceState,
+  ownsSortingServiceRun,
   startSortingService,
   stopSortingService,
   updateSortingServiceProgress,
@@ -120,6 +122,8 @@ import {
   listPeople,
   listPersonPhotos,
   listPhotos,
+  listIdentityTemplates,
+  saveIdentityCorrection,
   startSort,
   uploadPhotos,
   joinByEventCode,
@@ -132,6 +136,11 @@ import {
   getAlbum,
   DEMO_MODE,
 } from './src/api';
+import type {
+  EventEnrollment,
+  IdentitySuggestion,
+} from './src/identityTypes';
+import { matchEnrollments } from './src/identityMatching';
 
 type Screen = 'home' | 'sort' | 'people' | 'albums' | 'more';
 type Sheet =
@@ -723,6 +732,7 @@ function SortScreen({
   onDevicePhotosSelected,
   onLocalPhotosSorted,
   localSortState,
+  eventEnrollments,
 }: {
   eventId: string | null;
   eventPhotoCount: number;
@@ -734,6 +744,7 @@ function SortScreen({
   onDevicePhotosSelected: (assets: ImagePicker.ImagePickerAsset[]) => Promise<number>;
   onLocalPhotosSorted: (photos: ApiPhoto[], sortState: LocalSortState) => void;
   localSortState: LocalSortState;
+  eventEnrollments: EventEnrollment[];
 }) {
   const [progress, setProgress] = useState(0);
   const [running, setRunning] = useState(false);
@@ -746,6 +757,7 @@ function SortScreen({
   const [resourcesReady, setResourcesReady] = useState(false);
   const [downloadingResources, setDownloadingResources] = useState(false);
   const sortControl = useRef<LocalSortControl>({ paused: false, cancelled: false });
+  const resumeChecked = useRef(false);
 
   useEffect(() => {
     setResourcesReady(sortingResourcesReady());
@@ -908,6 +920,7 @@ function SortScreen({
             onLocalPhotosSorted(photos, state);
           },
           sortControl.current,
+          eventEnrollments,
         );
         onLocalPhotosSorted(result.photos, result.sortState);
         setProgress(100);
@@ -1000,6 +1013,41 @@ function SortScreen({
       ],
     );
   };
+
+  useEffect(() => {
+    if (
+      Platform.OS === 'web' ||
+      eventId ||
+      resumeChecked.current ||
+      running ||
+      downloadingResources ||
+      !resourcesReady ||
+      eventPhotoCount === 0
+    ) {
+      return;
+    }
+    resumeChecked.current = true;
+    void getSortingServiceState().then((state) => {
+      if (!state.running) return;
+      setProgress(state.progress);
+      setLocalStatus(state.message || 'Recovering sorting progress');
+      if (ownsSortingServiceRun()) {
+        setRunning(true);
+        return;
+      }
+      setLocalStatus('Resuming from the last saved photo checkpoint…');
+      void beginSort();
+    }).catch(() => {
+      resumeChecked.current = false;
+    });
+  }, [
+    beginSort,
+    downloadingResources,
+    eventId,
+    eventPhotoCount,
+    resourcesReady,
+    running,
+  ]);
 
   return (
     <ScrollView contentContainerStyle={styles.screenContent} showsVerticalScrollIndicator={false}>
@@ -1199,9 +1247,17 @@ function SortScreen({
 function PeopleScreen({
   openPerson,
   backendPeople,
+  identitySuggestions,
+  onResolveIdentity,
 }: {
   openPerson: (person: Person) => void;
   backendPeople: Person[] | null;
+  identitySuggestions: IdentitySuggestion[];
+  onResolveIdentity: (
+    suggestion: IdentitySuggestion,
+    enrollmentId: string,
+    decision: 'confirm' | 'reject',
+  ) => void;
 }) {
   const [query, setQuery] = useState('');
   const sourcePeople = backendPeople || [];
@@ -1236,6 +1292,58 @@ function PeopleScreen({
           <Text style={styles.filterChipText}>Unshared</Text>
         </View>
       </View>
+
+      {identitySuggestions.length ? (
+        <>
+          <SectionTitle
+            title="Needs your confirmation"
+            action={`${identitySuggestions.length} suggestion${identitySuggestions.length === 1 ? '' : 's'}`}
+          />
+          <View style={styles.processCard}>
+            {identitySuggestions.map((suggestion, index) => (
+              <View
+                key={suggestion.clusterId}
+                style={[styles.identityReviewRow, index > 0 && styles.rowBorder]}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.processTitle}>
+                    Is Quack group {suggestion.clusterId} one of these people?
+                  </Text>
+                  <Text style={styles.processText}>{suggestion.reason}</Text>
+                  <View style={styles.identityCandidateRow}>
+                    {suggestion.candidates.slice(0, 2).map((candidate) => (
+                      <Button
+                        key={candidate.enrollmentId}
+                        variant="secondary"
+                        onPress={() =>
+                          onResolveIdentity(suggestion, candidate.enrollmentId, 'confirm')
+                        }
+                      >
+                        {candidate.name}
+                      </Button>
+                    ))}
+                    {suggestion.candidates[0] ? (
+                      <Button
+                        variant="quiet"
+                        icon={X}
+                        onPress={() =>
+                          onResolveIdentity(
+                            suggestion,
+                            suggestion.candidates[0].enrollmentId,
+                            'reject',
+                          )
+                        }
+                      >
+                        Not them
+                      </Button>
+                    ) : null}
+                  </View>
+                </View>
+              </View>
+            ))}
+          </View>
+        </>
+      ) : null}
 
       <View style={styles.peopleGrid}>
         {visiblePeople.map((person) => (
@@ -2747,6 +2855,7 @@ function QuackSortApp() {
     name: 'My gallery',
   });
   const [localSortState, setLocalSortState] = useState<LocalSortState>(emptyLocalSortState());
+  const [eventEnrollments, setEventEnrollments] = useState<EventEnrollment[]>([]);
   const [devicePhotos, setDevicePhotos] = useState<ApiPhoto[]>([]);
   const devicePhotosRef = useRef<ApiPhoto[]>([]);
   const [libraryReady, setLibraryReady] = useState(false);
@@ -2806,6 +2915,7 @@ function QuackSortApp() {
         setLocalAlbums(stored.albums);
         setLocalPeople(stored.people);
         setLocalSortState(stored.sortState);
+        setEventEnrollments(stored.eventEnrollments || []);
         setProfile(stored.profile);
       })
       .catch((error) => {
@@ -2835,6 +2945,8 @@ function QuackSortApp() {
       people: localPeople,
       sortState: localSortState,
       profile,
+      eventId: backendEvent?.id,
+      eventEnrollments,
     }).catch((error) => {
       console.error('Could not save local gallery', error);
       setToast('Could not save gallery changes on this device');
@@ -2847,6 +2959,8 @@ function QuackSortApp() {
     localPeople,
     localSortState,
     profile,
+    backendEvent?.id,
+    eventEnrollments,
   ]);
   useEffect(() => {
     if (!libraryReady) return;
@@ -3064,14 +3178,31 @@ function QuackSortApp() {
     setLocalPeople((current) =>
       clusterIds.map((clusterId, index) => {
         const existing = current.find((person) => person.id === `local-${clusterId}`);
+        const identity = sortState.identityMatches?.[String(clusterId)];
+        const existingIsCustom =
+          existing && !/^Quack \d+$/.test(existing.name);
+        const name =
+          (existingIsCustom ? existing.name : undefined) ||
+          identity?.alias ||
+          identity?.name ||
+          `Quack ${index + 1}`;
+        const initials =
+          name
+            .split(' ')
+            .filter(Boolean)
+            .map((part) => part[0])
+            .join('')
+            .slice(0, 2)
+            .toUpperCase() || `Q${index + 1}`;
         return {
           id: `local-${clusterId}`,
-          name: existing?.name || `Quack ${index + 1}`,
-          initials: existing?.initials || `Q${index + 1}`,
+          name,
+          initials,
           photos: sortedDevicePhotos.filter((photo) => photo.person_ids.includes(clusterId))
             .length,
           confidence: localClusterConfidence(sortState.facesByPhoto, clusterId),
           color: existing?.color || personColors[index % personColors.length],
+          enrollmentId: identity?.enrollmentId || existing?.enrollmentId,
           avatarUrl:
             existing?.avatarUrl ||
             Object.values(sortState.facesByPhoto)
@@ -3083,6 +3214,26 @@ function QuackSortApp() {
       }),
     );
   }, []);
+
+  useEffect(() => {
+    if (
+      !libraryReady ||
+      !eventEnrollments.length ||
+      !Object.keys(localSortState.facesByPhoto).length
+    ) {
+      return;
+    }
+    const identity = matchEnrollments(localSortState, eventEnrollments);
+    const nextState: LocalSortState = {
+      ...localSortState,
+      identityMatches: identity.matches,
+      identitySuggestions: identity.suggestions,
+      identityCorrections: identity.corrections,
+    };
+    if (JSON.stringify(nextState) !== JSON.stringify(localSortState)) {
+      applyLocalSortResults(devicePhotos, nextState);
+    }
+  }, [applyLocalSortResults, devicePhotos, eventEnrollments, libraryReady]);
 
   const renamePerson = useCallback((person: Person, name: string) => {
     const initials = name
@@ -3096,8 +3247,130 @@ function QuackSortApp() {
       item.id === person.id ? { ...item, name, initials } : item;
     setLocalPeople((current) => current.map(update));
     setSelectedPerson((current) => (current?.id === person.id ? update(current) : current));
+    if (person.enrollmentId && person.id.startsWith('local-')) {
+      const clusterId = Number(person.id.replace('local-', ''));
+      const enrollmentId = person.enrollmentId;
+      const correction = {
+        clusterId,
+        enrollmentId,
+        decision: 'confirm' as const,
+        alias: name,
+        updatedAt: new Date().toISOString(),
+      };
+      setLocalSortState((current) => ({
+        ...current,
+        identityCorrections: [
+          ...(current.identityCorrections || []).filter(
+            (item) =>
+              item.clusterId !== clusterId ||
+              item.enrollmentId !== enrollmentId,
+          ),
+          correction,
+        ],
+        identityMatches: {
+          ...(current.identityMatches || {}),
+          [String(clusterId)]: {
+            ...(current.identityMatches?.[String(clusterId)] || {
+              enrollmentId,
+              name: person.name,
+              distance: 0,
+              source: 'confirmed' as const,
+            }),
+            source: 'confirmed',
+            alias: name,
+          },
+        },
+      }));
+      if (serverOnline && backendEvent) {
+        void saveIdentityCorrection(backendEvent.id, {
+          ...correction,
+          clientId: `mobile-${Platform.OS}`,
+        }).catch((error) =>
+          console.error('Could not sync identity alias', error),
+        );
+      }
+    }
     showSuccess(`${person.name} renamed to ${name}`);
-  }, [showSuccess]);
+  }, [backendEvent, serverOnline, showSuccess]);
+
+  const resolveIdentitySuggestion = useCallback(
+    (
+      suggestion: IdentitySuggestion,
+      enrollmentId: string,
+      decision: 'confirm' | 'reject',
+    ) => {
+      const candidate = suggestion.candidates.find(
+        (item) => item.enrollmentId === enrollmentId,
+      );
+      if (!candidate) return;
+      const correction = {
+        clusterId: suggestion.clusterId,
+        enrollmentId,
+        decision,
+        updatedAt: new Date().toISOString(),
+      };
+      setLocalSortState((current) => ({
+        ...current,
+        identitySuggestions: (current.identitySuggestions || []).filter(
+          (item) => item.clusterId !== suggestion.clusterId,
+        ),
+        identityCorrections: [
+          ...(current.identityCorrections || []).filter(
+            (item) =>
+              item.clusterId !== suggestion.clusterId ||
+              item.enrollmentId !== enrollmentId,
+          ),
+          correction,
+        ],
+        identityMatches:
+          decision === 'confirm'
+            ? {
+                ...(current.identityMatches || {}),
+                [String(suggestion.clusterId)]: {
+                  enrollmentId,
+                  name: candidate.name,
+                  distance: candidate.distance,
+                  source: 'confirmed',
+                },
+              }
+            : current.identityMatches,
+      }));
+      if (decision === 'confirm') {
+        setLocalPeople((current) =>
+          current.map((person) =>
+            person.id === `local-${suggestion.clusterId}`
+              ? {
+                  ...person,
+                  name: candidate.name,
+                  initials: candidate.name
+                    .split(' ')
+                    .filter(Boolean)
+                    .map((part) => part[0])
+                    .join('')
+                    .slice(0, 2)
+                    .toUpperCase(),
+                  enrollmentId,
+                }
+              : person,
+          ),
+        );
+      }
+      if (serverOnline && backendEvent) {
+        void saveIdentityCorrection(backendEvent.id, {
+          ...correction,
+          clientId: `mobile-${Platform.OS}`,
+        }).catch((error) =>
+          console.error('Could not sync identity correction', error),
+        );
+      }
+      showSuccess(
+        decision === 'confirm'
+          ? `${candidate.name} confirmed`
+          : `${candidate.name} rejected for this group`,
+      );
+    },
+    [backendEvent, serverOnline, showSuccess],
+  );
 
   const deletePerson = useCallback((person: Person) => {
     const clusterId = person.id.startsWith('local-')
@@ -3123,10 +3396,15 @@ function QuackSortApp() {
             faces.filter((face) => face.cluster !== clusterId),
           ]),
         );
+        const identityMatches = { ...(current.identityMatches || {}) };
+        delete identityMatches[String(clusterId)];
         return {
           ...current,
           facesByPhoto,
           centroids: recalculateLocalCentroids(facesByPhoto),
+          identityMatches,
+          identitySuggestions: (current.identitySuggestions || [])
+            .filter((item) => item.clusterId !== clusterId),
         };
       });
     }
@@ -3159,10 +3437,19 @@ function QuackSortApp() {
             })),
           ]),
         );
+        const sourceIdentity = current.identityMatches?.[String(sourceId)];
+        const identityMatches = { ...(current.identityMatches || {}) };
+        delete identityMatches[String(sourceId)];
+        if (sourceIdentity && !identityMatches[String(targetId)]) {
+          identityMatches[String(targetId)] = sourceIdentity;
+        }
         return {
           ...current,
           facesByPhoto,
           centroids: recalculateLocalCentroids(facesByPhoto),
+          identityMatches,
+          identitySuggestions: (current.identitySuggestions || [])
+            .filter((item) => item.clusterId !== sourceId && item.clusterId !== targetId),
         };
       });
       setLocalPeople((current) =>
@@ -3225,6 +3512,8 @@ function QuackSortApp() {
           facesByPhoto,
           centroids: recalculateLocalCentroids(facesByPhoto),
           nextClusterId: Math.max(current.nextClusterId, newId + 1),
+          identitySuggestions: (current.identitySuggestions || [])
+            .filter((item) => item.clusterId !== sourceId),
         };
       });
       setLocalPeople((current) => [
@@ -3425,11 +3714,12 @@ function QuackSortApp() {
 
   const refreshBackend = useCallback(async () => {
     if (!serverOnline || !backendEvent) return;
-    const [apiPeople, apiAlbums, apiPhotos, events] = await Promise.all([
+    const [apiPeople, apiAlbums, apiPhotos, events, templates] = await Promise.all([
       listPeople(backendEvent.id),
       listAlbums(backendEvent.id),
       listPhotos(backendEvent.id),
       listEvents(),
+      listIdentityTemplates(backendEvent.id),
     ]);
     const active = events.find((event) => event.id === backendEvent.id);
     if (active) setBackendEvent(active);
@@ -3452,6 +3742,7 @@ function QuackSortApp() {
     );
     setBackendAlbums(apiAlbums);
     setBackendPhotos(apiPhotos);
+    setEventEnrollments(templates);
     setFavoritePhotoIds(
       apiPhotos.filter((photo) => photo.is_favorite).map((photo) => photo.id),
     );
@@ -3559,6 +3850,9 @@ function QuackSortApp() {
       }
       const joined = await joinByEventCode(eventCode);
       setBackendEvent(joined.event);
+      void listIdentityTemplates(joined.event.id)
+        .then(setEventEnrollments)
+        .catch(() => setEventEnrollments([]));
       setSyncRevision(joined.manifest.revision);
       setBackendPeople(null);
       setBackendAlbums(null);
@@ -3709,12 +4003,15 @@ function QuackSortApp() {
               onDevicePhotosSelected={addDevicePhotos}
               onLocalPhotosSorted={applyLocalSortResults}
               localSortState={localSortState}
+              eventEnrollments={eventEnrollments}
             />
           </View>
           {screen === 'people' ? (
             <View style={styles.screenLayer}>
             <PeopleScreen
               backendPeople={visiblePeople}
+              identitySuggestions={localSortState.identitySuggestions || []}
+              onResolveIdentity={resolveIdentitySuggestion}
               openPerson={(person) => {
                 setSelectedPerson(person);
                 setPersonPhotos([]);
@@ -5763,6 +6060,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingVertical: 13,
+  },
+  identityReviewRow: {
+    paddingVertical: 14,
+  },
+  identityCandidateRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 10,
     borderBottomWidth: 1,
     borderBottomColor: colors.line,
   },

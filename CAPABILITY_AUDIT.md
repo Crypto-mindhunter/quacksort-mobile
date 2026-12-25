@@ -22,6 +22,10 @@
 | Reproducible accuracy benchmark | Implemented |
 | Unsupervised cohesion/silhouette report | Implemented |
 | Manual cluster merge/split UI | Implemented; persisted in local library |
+| Enrollment templates on mobile | Implemented through metadata-only event endpoint |
+| Notebook member-evidence enrollment matching | Implemented on-device |
+| Ambiguous identity review queue | Implemented; sorting continues without blocking |
+| Identity correction/alias sync | Implemented without uploading photos or embeddings |
 | CLIP semantic search | Planned; notebook has it disabled |
 | Curated avatar overrides | Implemented for profiles and people |
 | Experimental correction persistence UI | Implemented with person rename/delete/merge/split |

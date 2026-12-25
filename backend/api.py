@@ -10,6 +10,7 @@ from .models import (
     AlbumCreate,
     EnrollmentCreate,
     EventCreate,
+    IdentityCorrection,
     PersonRename,
     PhotoAction,
     SortStart,
@@ -62,6 +63,8 @@ def capabilities() -> dict:
             "manual_cluster_split": False,
             "clip_search": False,
             "curated_avatar_overrides": False,
+            "identity_templates": True,
+            "identity_corrections": True,
         },
     }
 
@@ -276,6 +279,49 @@ def get_album(event_id: str, album_id: str) -> dict:
 @router.get("/events/{event_id}/enrollments")
 def list_enrollments(event_id: str) -> list[dict]:
     return jobs.enrollments.list(event_id)
+
+@router.get("/events/{event_id}/identity-templates")
+def identity_templates(event_id: str) -> list[dict]:
+    try:
+        return jobs.enrollments.templates(event_id)
+    except KeyError:
+        raise not_found("Event not found")
+
+@router.get("/events/{event_id}/identity-corrections")
+def identity_corrections(event_id: str) -> list[dict]:
+    try:
+        event_root = storage.event_root(event_id)
+        return read_json(
+            event_root / "identity-corrections.json",
+            {"corrections": []},
+        ).get("corrections", [])
+    except KeyError:
+        raise not_found("Event not found")
+
+@router.post("/events/{event_id}/identity-corrections", status_code=201)
+def save_identity_correction(
+    event_id: str,
+    payload: IdentityCorrection,
+) -> dict:
+    try:
+        event_root = storage.event_root(event_id)
+        path = event_root / "identity-corrections.json"
+        data = read_json(path, {"version": 1, "corrections": []})
+        corrections = data.setdefault("corrections", [])
+        record = dict(payload.model_dump(), updated_at=utc_now())
+        corrections[:] = [
+            existing for existing in corrections
+            if not (
+                existing.get("client_id") == record["client_id"]
+                and existing.get("cluster_id") == record["cluster_id"]
+                and existing.get("enrollment_id") == record["enrollment_id"]
+            )
+        ]
+        corrections.append(record)
+        atomic_json(path, {"version": 1, "corrections": corrections})
+        return record
+    except KeyError:
+        raise not_found("Event not found")
 
 
 @router.post("/events/{event_id}/enrollments", status_code=201)

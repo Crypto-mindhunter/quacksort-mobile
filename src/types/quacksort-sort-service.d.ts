@@ -6,4 +6,11 @@ declare module 'quacksort-sort-service' {
     status: 'completed' | 'cancelled' | 'error',
     message: string,
   ): Promise<void>;
+  export function getSortingServiceState(): Promise<{
+    running: boolean;
+    progress: number;
+    message: string;
+    updatedAt: number;
+  }>;
+  export function ownsSortingServiceRun(): boolean;
 }

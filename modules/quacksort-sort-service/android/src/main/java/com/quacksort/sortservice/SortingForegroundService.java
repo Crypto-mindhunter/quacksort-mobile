@@ -42,6 +42,9 @@ public class SortingForegroundService extends Service {
         pendingProgress = Math.max(0, Math.min(100, progress));
         pendingMessage = message;
         if (runningInstance != null) {
+            runningInstance.saveState(true, progress, message);
+        }
+        if (runningInstance != null) {
             runningInstance.startForeground(
                     SORT_NOTIFICATION_ID,
                     runningInstance.buildNotification(progress, message)
@@ -66,6 +69,7 @@ public class SortingForegroundService extends Service {
                 RESULT_NOTIFICATION_ID,
                 buildResultNotification(status, message)
         );
+        saveState(false, pendingProgress, message);
         stopSelf();
     }
 
@@ -130,6 +134,26 @@ public class SortingForegroundService extends Service {
         );
         channel.setDescription("Shows while QuackSort processes photos on this device.");
         manager.createNotificationChannel(channel);
+    }
+
+    public static void saveStoppedState(Context context, String message) {
+        context.getSharedPreferences("quacksort_sort_service", Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean("running", false)
+                .putInt("progress", pendingProgress)
+                .putString("message", message)
+                .putLong("updatedAt", System.currentTimeMillis())
+                .apply();
+    }
+
+    private void saveState(boolean running, int progress, String message) {
+        getSharedPreferences("quacksort_sort_service", Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean("running", running)
+                .putInt("progress", progress)
+                .putString("message", message)
+                .putLong("updatedAt", System.currentTimeMillis())
+                .apply();
     }
 
     @Nullable

@@ -1,4 +1,8 @@
 import { Platform } from 'react-native';
+import type {
+  EventEnrollment,
+  IdentityCorrection,
+} from './identityTypes';
 
 export const DEMO_MODE = process.env.EXPO_PUBLIC_DEMO_MODE === 'true';
 const configuredUrl = process.env.EXPO_PUBLIC_API_URL?.replace(/\/$/, '');
@@ -156,6 +160,27 @@ export function createEvent(name: string, eventDate?: string): Promise<ApiEvent>
 
 export function listPeople(eventId: string): Promise<ApiPerson[]> {
   return request<ApiPerson[]>(`/api/events/${eventId}/people`);
+}
+
+export function listIdentityTemplates(eventId: string): Promise<EventEnrollment[]> {
+  return request<EventEnrollment[]>(`/api/events/${eventId}/identity-templates`);
+}
+
+export function saveIdentityCorrection(
+  eventId: string,
+  correction: IdentityCorrection & { clientId: string },
+): Promise<IdentityCorrection> {
+  return request<IdentityCorrection>(`/api/events/${eventId}/identity-corrections`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      cluster_id: correction.clusterId,
+      enrollment_id: correction.enrollmentId,
+      decision: correction.decision,
+      alias: correction.alias || null,
+      client_id: correction.clientId,
+    }),
+  });
 }
 
 export function listPersonPhotos(eventId: string, personId: string): Promise<ApiPhoto[]> {

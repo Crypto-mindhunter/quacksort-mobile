@@ -6,6 +6,7 @@ export type Person = {
   confidence: number;
   color: string;
   avatarUrl?: string;
+  enrollmentId?: string;
 };
 
 export const personColors = [

@@ -114,6 +114,39 @@ class EnrollmentService:
         data = read_json(self._database_path(event_id), {"people": []})
         return list(data.get("people", []))
 
+    def templates(self, event_id: str) -> list[dict[str, Any]]:
+        storage = self.storage
+        people = self.list(event_id)
+        corrections = read_json(
+            storage.event_root(event_id) / "identity-corrections.json",
+            {"corrections": []},
+        ).get("corrections", [])
+        aliases: dict[str, str] = {}
+        for correction in corrections:
+            if correction.get("decision") != "confirm" or not correction.get("alias"):
+                continue
+            aliases[str(correction.get("enrollment_id"))] = str(correction["alias"])
+        templates: list[dict[str, Any]] = []
+        for person in people:
+            embedding_path = storage.event_root(event_id) / str(person.get("embedding_path") or "")
+            if not embedding_path.is_file():
+                continue
+            try:
+                embedding = pipeline_core.normalize_embedding(
+                    np.load(embedding_path, allow_pickle=False)
+                )
+            except (OSError, TypeError, ValueError, EOFError):
+                continue
+            templates.append(
+                {
+                    "id": str(person["id"]),
+                    "name": aliases.get(str(person["id"]), str(person["name"])),
+                    "embedding": embedding.astype(float).tolist(),
+                    "quality": float(person.get("_face_quality") or 0),
+                }
+            )
+        return templates
+
     def _load_arrays(
         self, event_id: str
     ) -> tuple[np.ndarray, np.ndarray, dict[str, dict[str, Any]]]:

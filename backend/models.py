@@ -40,6 +40,13 @@ class SyncJoin(BaseModel):
     event_code: str = Field(min_length=4, max_length=12)
     device_name: str = Field(default="mobile", max_length=80)
 
+class IdentityCorrection(BaseModel):
+    cluster_id: int = Field(ge=0)
+    enrollment_id: str = Field(min_length=1, max_length=120)
+    decision: Literal["confirm", "reject"]
+    alias: str | None = Field(default=None, max_length=120)
+    client_id: str = Field(min_length=1, max_length=120)
+
 
 class PhotoAction(BaseModel):
     photo_ids: list[str] = Field(min_length=1)

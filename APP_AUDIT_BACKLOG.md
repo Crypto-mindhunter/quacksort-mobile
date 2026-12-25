@@ -9,7 +9,7 @@
 
 ## Audit baseline
 
-- Current baseline: `v1.0.27`
+- Current baseline: `v1.0.28`
 - TypeScript and Expo Android prebuild pass.
 - Demo photos, people, and albums are removed from initial app state.
 - Native ONNX Runtime starts lazily and is linked for Android.
@@ -41,6 +41,18 @@ Completed:
 - Reduced clustering similarity work to one pair pass and reused reciprocal
   nearest-neighbor results.
 - Reused component photo sets during clustering union operations.
+- Added a dedicated event enrollment-template endpoint with 512-value
+  embeddings downloaded to private local storage only.
+- Ported notebook enrollment evidence rules: centroid distance, top member
+  distances, 0.45 support threshold, and 0.03 ambiguity margin.
+- Added automatic matches, `Quack` fallback groups, ambiguous review cards,
+  confirm/reject actions, and persistent alias corrections.
+- Added metadata-only identity correction sync containing no photos, source
+  URIs, or face embeddings.
+- Manual rename of an enrolled person creates a persisted/syncable alias.
+- Persisted foreground-service progress and runtime ownership state.
+- App reopen now resumes from the latest checkpoint when the native notification
+  reports an active sort but the old JavaScript task no longer exists.
 
 Deferred until a dedicated compatibility cycle:
 
