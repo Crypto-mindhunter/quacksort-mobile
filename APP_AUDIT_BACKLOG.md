@@ -36,6 +36,8 @@ Completed:
 - Reused FlatList virtualization limits for long photo libraries.
 - Serialized local manifest writes to prevent stale checkpoint races.
 - Changed library manifest loading from synchronous to asynchronous file read.
+- Reference Android gallery originals in place and store only small display
+  previews, face thumbnails, embeddings, and metadata.
 - Reduced clustering similarity work to one pair pass and reused reciprocal
   nearest-neighbor results.
 - Reused component photo sets during clustering union operations.

@@ -2528,7 +2528,7 @@ function AppSheet({
     content = (
       <View>
         {[
-          ['Private photo copies', storageUsage.photosBytes],
+          ['Private previews and metadata', storageUsage.photosBytes],
           ['Generated face thumbnails', storageUsage.faceThumbnailsBytes],
           ['Sorting models', storageUsage.modelBytes],
           ['Temporary downloads', storageUsage.temporaryBytes],
@@ -2548,7 +2548,7 @@ function AppSheet({
           onPress={() =>
             Alert.alert(
               'Clear imported photos?',
-              'This removes QuackSort private copies, albums, people, and generated thumbnails. Original photos in your phone gallery and downloaded models are kept.',
+              'This removes QuackSort previews, metadata, albums, people, and generated thumbnails. Original photos in your phone gallery and downloaded models are kept.',
               [
                 { text: 'Cancel', style: 'cancel' },
                 { text: 'Clear local gallery', style: 'destructive', onPress: onClearAll },
@@ -2951,7 +2951,7 @@ function QuackSortApp() {
       if (permission.status !== 'granted' || permission.accessPrivileges === 'none') {
         Alert.alert(
           'Photo access is required',
-          'Allow photo access in Settings to import the full library. QuackSort only reads and copies photos on this device.',
+          'Allow photo access in Settings to index the full library. QuackSort reads the originals in place and stores only small previews and face metadata.',
           [
             { text: 'Cancel', style: 'cancel' },
             { text: 'Open settings', onPress: () => void Linking.openSettings() },
@@ -2985,7 +2985,7 @@ function QuackSortApp() {
         return;
       }
       const count = await addDevicePhotos(assets);
-      showSuccess(`${count} photos copied into your private QuackSort gallery`);
+      showSuccess(`${count} photos added to your local QuackSort library`);
     } catch (error) {
       showSuccess(
         error instanceof Error ? error.message : 'Could not import the full photo library.',
@@ -2996,7 +2996,7 @@ function QuackSortApp() {
   const importDevicePhotos = useCallback(() => {
     Alert.alert(
       'Add photos from this device',
-      'Choose a few photos, or grant photo-library access to copy all approved photos into QuackSort. A full import can take longer and uses extra on-device storage.',
+      'Choose a few photos, or grant photo-library access to index all approved photos. QuackSort keeps originals in place and stores only small previews and face metadata.',
       [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Choose photos', onPress: () => void pickSelectedDevicePhotos() },
@@ -3021,7 +3021,7 @@ function QuackSortApp() {
     setProfile({ name: 'My gallery' });
     setSelectedPhotoIds([]);
     setStorageUsage(getLocalStorageUsage());
-    showSuccess('Private QuackSort copies cleared');
+    showSuccess('QuackSort previews and metadata cleared');
   }, [showSuccess]);
 
   const deleteDevicePhoto = useCallback(
@@ -3305,7 +3305,7 @@ function QuackSortApp() {
     const count = selectedPhotoIds.length;
     Alert.alert(
       `Delete ${count} photos?`,
-      'These private copies will be removed from QuackSort. Originals stay in your phone gallery.',
+      'These photos will be removed from QuackSort, along with their previews and face metadata. Originals stay in your phone gallery.',
       [
         { text: 'Cancel', style: 'cancel' },
         {

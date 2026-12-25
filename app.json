@@ -31,7 +31,7 @@
       [
         "expo-media-library",
         {
-          "photosPermission": "Allow QuackSort to copy your approved photos into its private on-device gallery.",
+          "photosPermission": "Allow QuackSort to read approved photos, generate local previews, and organize faces without copying originals.",
           "isAccessMediaLocationEnabled": false,
           "granularPermissions": ["photo"]
         }

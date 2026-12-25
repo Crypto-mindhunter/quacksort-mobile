@@ -58,6 +58,7 @@ export type ApiPhoto = {
   face_count: number;
   thumbnail_url: string;
   source_url?: string;
+  media_asset_id?: string;
   raw_quality: {
     total_score?: number;
   };

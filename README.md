@@ -45,8 +45,8 @@ stable `/releases/latest` endpoint for older stable app versions.
 ## User workflow
 
 1. Import selected photos or the approved photo library.
-2. QuackSort copies originals into its private app storage and creates smaller
-   display previews.
+2. QuackSort keeps an Android MediaStore reference to each original and
+   creates a smaller display preview. It does not duplicate the original.
 3. On the first sort, download the `buffalo_l` research model pack.
 4. Start sorting.
 5. Review the generated People groups.
@@ -65,7 +65,7 @@ Initial installs contain no seeded photos, people, or albums.
 ### Gallery
 
 - Selected-photo and full-library Android import
-- Private copies of originals and 420 px display previews
+- Original photos referenced in place with 420 px private display previews
 - Search and favorite filtering
 - Single-photo viewer
 - Multi-select
@@ -125,8 +125,8 @@ or update prompt. A sideloaded application cannot silently install itself.
 
 Photo processing is local by default:
 
-- Original photos, previews, embeddings, people, and album metadata remain in
-  the app's private storage.
+- Original photos remain in the Android gallery. Previews, embeddings, people,
+  and album metadata remain in the app's private storage.
 - Sorting does not upload photos to QuackSort or a cloud inference service.
 - The one-time model download comes directly from the official InsightFace
   model release.
@@ -142,7 +142,7 @@ QuackSort data is stored under:
 <app document storage>/
   quacksort-gallery/
     library.json
-    <photo originals and previews>
+    <photo previews and metadata>
     face-thumbnails/
   quacksort-models/
     buffalo_l/
@@ -276,7 +276,7 @@ src/
   sortingEngine.ts   ONNX download, decoding, inference, clustering, checkpoints
   clustering.ts      Stable cross-photo assignment and fragment consolidation
   sortTypes.ts       Persisted embeddings, centroids, and sort-state contracts
-  localLibrary.ts    Private photo copies, previews, manifests, cleanup
+  localLibrary.ts    MediaStore references, private previews, manifests, cleanup
   updates.ts         GitHub update check, APK download, SHA verification
   api.ts             Optional backend API contracts and client
   ui/SmartImage.tsx  Image loading, fade, retry, and reduced motion

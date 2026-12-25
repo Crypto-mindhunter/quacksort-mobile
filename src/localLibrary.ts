@@ -1,5 +1,6 @@
 import { Directory, File, Paths } from 'expo-file-system';
 import * as ImageManipulator from 'expo-image-manipulator';
+import * as MediaLibrary from 'expo-media-library/legacy';
 import { Platform } from 'react-native';
 import type { ApiAlbum, ApiPhoto } from './api';
 import type { Person } from './data';
@@ -79,14 +80,15 @@ export async function storePickerPhoto(
   );
   const id = `device-${Math.abs(stableHash).toString(36)}`;
   const safeName = fileName?.replace(/[^a-zA-Z0-9._-]/g, '_') || 'photo.jpg';
-  let storedUri = uri;
+  const storedUri = uri;
   let previewUri = uri;
+  const mediaAssetId = sourceId !== uri ? sourceId : undefined;
 
   if (Platform.OS === 'web') {
     const response = await fetch(uri);
-    if (!response.ok) throw new Error(`Could not copy selected photo (${response.status})`);
+    if (!response.ok) throw new Error(`Could not read selected photo (${response.status})`);
     const blob = await response.blob();
-    storedUri = await new Promise<string>((resolve, reject) => {
+    previewUri = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(String(reader.result));
       reader.onerror = () => reject(reader.error || new Error('Could not read selected photo'));
@@ -94,13 +96,8 @@ export async function storePickerPhoto(
     });
   } else if (libraryDirectory) {
     libraryDirectory.create({ idempotent: true, intermediates: true });
-    const extension = safeName.includes('.') ? safeName.slice(safeName.lastIndexOf('.')) : '.jpg';
-    const target = new File(libraryDirectory, `${id}${extension}`);
-    const source = new File(uri);
-    await source.copy(target, { overwrite: true });
-    storedUri = target.uri;
     const preview = await ImageManipulator.manipulateAsync(
-      storedUri,
+      uri,
       [{ resize: { width: 420 } }],
       { compress: 0.72, format: ImageManipulator.SaveFormat.JPEG },
     );
@@ -116,6 +113,7 @@ export async function storePickerPhoto(
     face_count: 0,
     thumbnail_url: previewUri,
     source_url: storedUri,
+    media_asset_id: mediaAssetId,
     raw_quality: {},
     is_favorite: false,
     status: 'pending',
@@ -124,15 +122,37 @@ export async function storePickerPhoto(
 
 export async function removeStoredPhoto(photo: ApiPhoto): Promise<void> {
   if (Platform.OS === 'web' || !photo.id.startsWith('device-')) return;
-  const file = new File(photo.source_url || photo.thumbnail_url);
-  if (file.exists) file.delete();
   const preview = new File(photo.thumbnail_url);
-  if (preview.uri !== file.uri && preview.exists) preview.delete();
+  if (preview.uri.startsWith(libraryDirectory?.uri || '__never__') && preview.exists) {
+    preview.delete();
+  }
+  if (!photo.media_asset_id && photo.source_url?.startsWith(libraryDirectory?.uri || '__never__')) {
+    const legacyPrivateCopy = new File(photo.source_url);
+    if (legacyPrivateCopy.exists) legacyPrivateCopy.delete();
+  }
   const thumbnailDirectory = new Directory(Paths.document, 'quacksort-gallery', 'face-thumbnails');
   if (thumbnailDirectory.exists) {
     for (const entry of thumbnailDirectory.list()) {
       if (entry instanceof File && entry.name.startsWith(`${photo.id}-`)) entry.delete();
     }
+  }
+}
+
+export async function resolvePhotoSourceUri(photo: ApiPhoto): Promise<string> {
+  if (!photo.media_asset_id || Platform.OS === 'web') {
+    if (!photo.source_url) throw new Error(`The original for ${photo.original_name} is unavailable.`);
+    return photo.source_url;
+  }
+  try {
+    const asset = await MediaLibrary.getAssetInfoAsync(photo.media_asset_id);
+    const uri = asset.localUri || asset.uri;
+    if (!uri) throw new Error('MediaStore did not return a readable URI.');
+    return uri;
+  } catch (error) {
+    if (photo.source_url && new File(photo.source_url).exists) return photo.source_url;
+    throw new Error(
+      `${photo.original_name} is no longer available or photo permission changed. Reimport it to continue.`,
+    );
   }
 }
 

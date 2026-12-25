@@ -38,7 +38,7 @@ This APK:
 
 - Starts with an empty gallery
 - Imports selected or approved gallery photos
-- Stores photos and embeddings privately on device
+- References originals in place and stores previews/embeddings privately on device
 - Downloads the official 289 MB research model on first use
 - Runs NNAPI-accelerated ONNX inference with CPU fallback
 - Does not include or redistribute model weights

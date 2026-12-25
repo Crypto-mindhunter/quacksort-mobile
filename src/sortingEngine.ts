@@ -7,6 +7,7 @@ import { sha256File } from 'quacksort-file-hash';
 import type { ApiPhoto } from './api';
 import type { LocalSortState } from './sortTypes';
 import { assignStableClusters, cosine } from './clustering';
+import { resolvePhotoSourceUri } from './localLibrary';
 
 const MODEL_URL =
   'https://github.com/deepinsight/insightface/releases/download/model-zoo/buffalo_l.zip';
@@ -670,12 +671,13 @@ export async function sortPhotosOnDevice(
   for (const photo of pending) {
     await waitForControl();
     try {
+      const sourceUri = await resolvePhotoSourceUri(photo);
       const baseProgress = (completed / pending.length) * 80;
       onProgress(Math.floor(baseProgress), `Reading ${photo.original_name}`);
       await yieldToUI();
       await waitForControl();
       const decoded = await Promise.race([
-        decodeImage(photo.source_url || photo.thumbnail_url, 640),
+        decodeImage(sourceUri, 640),
         new Promise<never>((_, reject) =>
           setTimeout(
             () => reject(new Error('Photo decoding timed out')),
@@ -732,7 +734,7 @@ export async function sortPhotosOnDevice(
           cluster: -1,
           score: face.score,
           thumbnailUri: await createFaceThumbnail(
-            photo.source_url || photo.thumbnail_url,
+            sourceUri,
             face,
             decoded.originalWidth,
             decoded.originalHeight,
