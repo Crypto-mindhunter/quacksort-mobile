@@ -9,7 +9,7 @@
 
 ## Audit baseline
 
-- Current baseline: `v1.0.28`
+- Current baseline: `v1.0.29`
 - TypeScript and Expo Android prebuild pass.
 - Demo photos, people, and albums are removed from initial app state.
 - Native ONNX Runtime starts lazily and is linked for Android.
@@ -56,6 +56,8 @@ Completed:
 - Added **More > Report a bug** using a structured GitHub issue form. Version,
   Lab/Stable channel, and Android version are prefilled; no diagnostic or photo
   data is uploaded automatically.
+- Fixed Lab update detection so releases with the same semantic version compare
+  the `lab-v…-b…` workflow build number instead of reporting “up to date.”
 
 Deferred until a dedicated compatibility cycle:
 

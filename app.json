@@ -2,7 +2,7 @@
   "expo": {
     "name": "QuackSort",
     "slug": "quacksort-mobile",
-    "version": "1.0.28",
+    "version": "1.0.29",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -10,11 +10,11 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.quacksort.mobile",
-      "buildNumber": "29"
+      "buildNumber": "30"
     },
     "android": {
       "package": "com.quacksort.mobile",
-      "versionCode": 29,
+      "versionCode": 30,
       "permissions": [
         "android.permission.REQUEST_INSTALL_PACKAGES"
       ],

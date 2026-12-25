@@ -131,7 +131,7 @@ export async function checkForAppUpdate(currentVersion: string): Promise<AppUpda
         latest.parsed.buildId > CURRENT_BUILD_ID);
 
     return {
-      available: isNewerVersion(currentVersion, latestVersion),
+      available,
       currentVersion,
       latestVersion,
       releaseUrl: release.html_url,
