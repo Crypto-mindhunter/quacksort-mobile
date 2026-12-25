@@ -9,7 +9,7 @@
 
 ## Audit baseline
 
-- Current baseline: `v1.0.32`
+- Current baseline: `v1.0.33`
 - TypeScript and Expo Android prebuild pass.
 - Demo photos, people, and albums are removed from initial app state.
 - Native ONNX Runtime starts lazily and is linked for Android.
@@ -72,6 +72,11 @@ Completed:
   prompts produce 512-D normalized embeddings locally; CLIP never participates
   in face identity decisions. Model files and tokenizer are downloaded only
   after the user selects the semantic album mode.
+- Kept the original duck artwork and verified the existing 1024 px legacy,
+  adaptive foreground/background, monochrome, and web icons remain within the
+  Android adaptive-icon safe zone.
+- Replaced bounded Android tab rectangles with a borderless clipped ripple,
+  rounded active pill, larger 22 px icons, and 58 x 64 dp touch target.
 - Added explicit album creation modes and automatic best-photo selection.
 - Removed the six-photo person-gallery cap.
 

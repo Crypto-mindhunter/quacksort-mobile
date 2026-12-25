@@ -1920,11 +1920,17 @@ function BottomNavItem({
       }}
       onPress={onPress}
       style={styles.navItem}
+      android_ripple={{
+        color: 'rgba(18,48,58,.10)',
+        borderless: true,
+        radius: 34,
+        foreground: true,
+      }}
     >
       <Animated.View style={[styles.navItemContent, { transform: [{ scale }] }]}>
         <View style={[styles.navIcon, active && styles.navIconActive]}>
           <Icon
-            size={21}
+            size={22}
             color={active ? colors.tealDark : colors.muted}
             strokeWidth={active ? 2.8 : 2}
           />
@@ -6070,18 +6076,23 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     height: '100%',
+    borderRadius: 18,
+    overflow: 'hidden',
   },
   navItemContent: {
     alignItems: 'center',
     justifyContent: 'center',
-    height: '100%',
+    width: 58,
+    height: 64,
+    borderRadius: 18,
+    overflow: 'hidden',
   },
   navIcon: {
-    width: 38,
-    height: 32,
+    width: 46,
+    height: 34,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 12,
+    borderRadius: 17,
     marginBottom: 1,
   },
   navIconActive: {
