@@ -7,7 +7,6 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
-import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.IBinder;
 
@@ -15,27 +14,59 @@ import androidx.annotation.Nullable;
 
 public class SortingForegroundService extends Service {
     public static final String CHANNEL_ID = "quacksort_sorting";
+    public static final int SORT_NOTIFICATION_ID = 4701;
+    public static final int RESULT_NOTIFICATION_ID = 4702;
     public static final String EXTRA_PROGRESS = "progress";
     public static final String EXTRA_MESSAGE = "message";
     private static SortingForegroundService runningInstance;
+    private static int pendingProgress;
+    private static String pendingMessage;
+    private long startedAt;
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         runningInstance = this;
+        startedAt = System.currentTimeMillis();
         createChannel();
-        int progress = intent != null ? intent.getIntExtra(EXTRA_PROGRESS, 0) : 0;
-        String message = intent != null ? intent.getStringExtra(EXTRA_MESSAGE) : null;
-        startForeground(4701, buildNotification(progress, message));
+        int progress = intent != null
+                ? intent.getIntExtra(EXTRA_PROGRESS, pendingProgress)
+                : pendingProgress;
+        String message = intent != null && intent.getStringExtra(EXTRA_MESSAGE) != null
+                ? intent.getStringExtra(EXTRA_MESSAGE)
+                : pendingMessage;
+        startForeground(SORT_NOTIFICATION_ID, buildNotification(progress, message));
         return START_NOT_STICKY;
     }
 
     public static void updateProgress(int progress, String message) {
+        pendingProgress = Math.max(0, Math.min(100, progress));
+        pendingMessage = message;
         if (runningInstance != null) {
             runningInstance.startForeground(
-                    4701,
+                    SORT_NOTIFICATION_ID,
                     runningInstance.buildNotification(progress, message)
             );
         }
+    }
+
+    public static void finish(boolean success, String message) {
+        SortingForegroundService instance = runningInstance;
+        if (instance != null) {
+            instance.showResult(success, message);
+        }
+        pendingProgress = 0;
+        pendingMessage = null;
+    }
+
+    private void showResult(boolean success, String message) {
+        NotificationManager manager =
+                (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        stopForeground(true);
+        manager.notify(
+                RESULT_NOTIFICATION_ID,
+                buildResultNotification(success, message)
+        );
+        stopSelf();
     }
 
     private Notification buildNotification(int progress, String message) {
@@ -56,10 +87,31 @@ public class SortingForegroundService extends Service {
                 .setSmallIcon(getApplicationInfo().icon)
                 .setContentIntent(pendingIntent)
                 .setOngoing(true)
+                .setWhen(startedAt)
+                .setUsesChronometer(true)
+                .setShowWhen(true)
                 .setProgress(100, Math.max(0, Math.min(100, progress)), false)
                 .setOnlyAlertOnce(true)
                 .build();
         return notification;
+    }
+
+    private Notification buildResultNotification(boolean success, String message) {
+        Intent launchIntent = getPackageManager().getLaunchIntentForPackage(getPackageName());
+        PendingIntent pendingIntent = PendingIntent.getActivity(
+                this,
+                1,
+                launchIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+        return new Notification.Builder(this, CHANNEL_ID)
+                .setContentTitle(success ? "QuackSort finished sorting" : "Sorting needs attention")
+                .setContentText(message)
+                .setSmallIcon(getApplicationInfo().icon)
+                .setContentIntent(pendingIntent)
+                .setAutoCancel(true)
+                .setOnlyAlertOnce(false)
+                .build();
     }
 
     private void createChannel() {
@@ -82,7 +134,11 @@ public class SortingForegroundService extends Service {
 
     @Override
     public void onDestroy() {
-        if (runningInstance == this) runningInstance = null;
+        if (runningInstance == this) {
+            runningInstance = null;
+            pendingProgress = 0;
+            pendingMessage = null;
+        }
         super.onDestroy();
     }
 }

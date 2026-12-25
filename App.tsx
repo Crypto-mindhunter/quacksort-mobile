@@ -4,6 +4,7 @@ import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import {
+  finishSortingService,
   startSortingService,
   stopSortingService,
   updateSortingServiceProgress,
@@ -859,13 +860,25 @@ function SortScreen({
       }
       setRunning(true);
       setProgress(0);
+      let serviceFinished = false;
       try {
         if (Platform.OS !== 'web') {
           await activateKeepAwakeAsync('quacksort-local-sort');
           if (Platform.OS === 'android' && Platform.Version >= 33) {
-            await PermissionsAndroid.request(
+            const permission = await PermissionsAndroid.request(
               PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS,
             );
+            if (permission !== PermissionsAndroid.RESULTS.GRANTED) {
+              Alert.alert(
+                'Notifications are needed for background sorting',
+                'Allow QuackSort notifications so Android can keep the sorting task visible and protect it while the app is minimized.',
+                [
+                  { text: 'Not now', style: 'cancel' },
+                  { text: 'Open settings', onPress: () => void Linking.openSettings() },
+                ],
+              );
+              return;
+            }
           }
           await startSortingService();
         }
@@ -885,15 +898,20 @@ function SortScreen({
         setProgress(100);
         setError('');
         setLocalStatus('');
+        await finishSortingService(true, 'Your photos are organized and ready to view.');
+        serviceFinished = true;
         onNotify('On-device face sorting complete');
         if (Platform.OS !== 'web') {
           void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         }
       } catch (sortError) {
-        setError(sortError instanceof Error ? sortError.message : 'Local sorting failed.');
+        const message = sortError instanceof Error ? sortError.message : 'Local sorting failed.';
+        setError(message);
+        await finishSortingService(false, message);
+        serviceFinished = true;
       } finally {
         if (Platform.OS !== 'web') {
-          await stopSortingService();
+          if (!serviceFinished) await stopSortingService();
           await deactivateKeepAwake('quacksort-local-sort');
         }
         setRunning(false);
@@ -963,8 +981,8 @@ function SortScreen({
         <Text style={styles.sortHeroTitle}>Your memories stay yours.</Text>
         <Text style={styles.sortHeroText}>
           Photos, models, embeddings, and people data stay on this device. Sorting resumes offline
-          after the one-time model download. Keep the app open; the Android notification keeps the
-          foreground sort alive while you switch screens.
+          after the one-time model download. You can switch tabs or minimize QuackSort while the
+          Android notification tracks the active task.
         </Text>
       </LinearGradient>
 
@@ -1030,23 +1048,32 @@ function SortScreen({
           </Text>
         </View>
 
-        <Button variant="secondary" icon={ImagePlus} onPress={importFromGallery}>
+        <Button
+          variant="secondary"
+          icon={ImagePlus}
+          onPress={importFromGallery}
+          disabled={running || downloadingResources}
+        >
           Choose photos
         </Button>
         <View style={{ height: 10 }} />
         <Button
           icon={progress === 100 ? Check : WandSparkles}
           onPress={beginSort}
-          disabled={running || downloadingResources}
+          disabled={running || downloadingResources || eventPhotoCount === 0}
         >
           {running
             ? 'Sorting locally…'
             : downloadingResources
               ? 'Installing model…'
               : !eventId && !resourcesReady
-                ? 'Download sorting model'
+                ? eventPhotoCount === 0
+                  ? 'Choose photos first'
+                  : 'Download sorting model'
                 : progress === 100
                   ? 'Run again'
+                  : eventPhotoCount === 0
+                    ? 'Choose photos first'
                   : 'Sort these photos'}
         </Button>
         {error ? <Text style={styles.inlineError}>{error}</Text> : null}

@@ -1,4 +1,4 @@
-import { Image, Platform } from 'react-native';
+import { AppState, Image, Platform } from 'react-native';
 import { Directory, DownloadTask, File, Paths } from 'expo-file-system';
 import * as ImageManipulator from 'expo-image-manipulator';
 import type { InferenceSession, Tensor as OrtTensor } from 'onnxruntime-react-native';
@@ -216,14 +216,76 @@ async function loadSessions(): Promise<
     return [detectorSession, recognitionSession];
   }
   const { InferenceSession: RuntimeInferenceSession } = await getOrtModule();
-  detectorSession = await RuntimeInferenceSession.create(
-    new File(MODEL_DIRECTORY, 'det_10g.onnx').uri,
-    { graphOptimizationLevel: 'all', intraOpNumThreads: 2 },
-  );
-  recognitionSession = await RuntimeInferenceSession.create(
-    new File(MODEL_DIRECTORY, 'w600k_r50.onnx').uri,
-    { graphOptimizationLevel: 'all', intraOpNumThreads: 2 },
-  );
+  const attempts: Array<{
+    name: string;
+    options: InferenceSession.SessionOptions;
+  }> = Platform.OS === 'android'
+    ? [
+        {
+          name: 'NNAPI with CPU fallback',
+          options: {
+            graphOptimizationLevel: 'all',
+            intraOpNumThreads: 4,
+            interOpNumThreads: 2,
+            executionProviders: [
+              { name: 'nnapi', useFP16: false, useNCHW: true },
+              { name: 'cpu', useArena: true },
+            ],
+          },
+        },
+        {
+          name: 'optimized CPU',
+          options: {
+            graphOptimizationLevel: 'all',
+            intraOpNumThreads: 4,
+            interOpNumThreads: 2,
+            executionProviders: [
+              { name: 'xnnpack' },
+              { name: 'cpu', useArena: true },
+            ],
+          },
+        },
+      ]
+    : [
+        {
+          name: 'CPU',
+          options: {
+            graphOptimizationLevel: 'all',
+            intraOpNumThreads: 4,
+            executionProviders: [{ name: 'cpu', useArena: true }],
+          },
+        },
+      ];
+
+  let lastError: unknown;
+  for (const attempt of attempts) {
+    let detector: InferenceSession | null = null;
+    let recognition: InferenceSession | null = null;
+    try {
+      detector = await RuntimeInferenceSession.create(
+        new File(MODEL_DIRECTORY, 'det_10g.onnx').uri,
+        attempt.options,
+      );
+      recognition = await RuntimeInferenceSession.create(
+        new File(MODEL_DIRECTORY, 'w600k_r50.onnx').uri,
+        attempt.options,
+      );
+      detectorSession = detector;
+      recognitionSession = recognition;
+      console.info(`QuackSort inference provider: ${attempt.name}`);
+      break;
+    } catch (error) {
+      lastError = error;
+      detector?.release();
+      recognition?.release();
+      console.warn(`Could not initialize ${attempt.name}`, error);
+    }
+  }
+  if (!detectorSession || !recognitionSession) {
+    throw lastError instanceof Error
+      ? lastError
+      : new Error('Could not initialize on-device inference.');
+  }
   return [detectorSession, recognitionSession];
 }
 
@@ -526,8 +588,11 @@ export async function sortPhotosOnDevice(
   const observations: FaceObservation[] = [];
   const results = new Map<string, ApiPhoto>();
   let completed = 0;
-  const yieldToUI = () =>
-    new Promise<void>((resolve) => setTimeout(resolve, 0));
+  const yieldToUI = async () => {
+    if (AppState.currentState === 'active') {
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    }
+  };
   const retainedFaces =
     previousState.modelVersion === MODEL_VERSION
       ? Object.fromEntries(

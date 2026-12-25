@@ -13,3 +13,7 @@ export async function stopSortingService() {
 export function updateSortingServiceProgress(progress, message) {
   service?.update?.(progress, message);
 }
+
+export async function finishSortingService(success, message) {
+  if (service?.finish) service.finish(success, message);
+}
