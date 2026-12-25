@@ -21,10 +21,10 @@
 | Connection graph and group cards | Implemented through APIs |
 | Reproducible accuracy benchmark | Implemented |
 | Unsupervised cohesion/silhouette report | Implemented |
-| Manual cluster merge/split UI | Planned |
+| Manual cluster merge/split UI | Implemented; persisted in local library |
 | CLIP semantic search | Planned; notebook has it disabled |
-| Curated avatar overrides | Planned |
-| Experimental correction persistence UI | Planned |
+| Curated avatar overrides | Implemented for profiles and people |
+| Experimental correction persistence UI | Implemented with person rename/delete/merge/split |
 
 ## Modern photo management
 
@@ -41,12 +41,14 @@
 | Event switcher | Implemented |
 | Search across local photo filenames | Implemented |
 | Search across dates, quality, people | Planned |
-| Multi-select and batch actions in UI | Planned |
-| Album rename/delete/edit membership | Planned |
-| ZIP export and sharing links | UX prototype only |
+| Multi-select and batch actions in UI | Implemented |
+| Album rename/delete/edit membership | Implemented |
+| ZIP export and sharing links | Not in the offline production flow |
 | Offline local photo and metadata persistence | Implemented |
 | On-device face detection, recognition, and clustering | Implemented in the demo APK via ONNX Runtime |
-| One-tap research model download from official source | Implemented |
+| Hardware-aware Android inference | Implemented through NNAPI with XNNPACK/CPU fallback |
+| One-tap research model download from official source | Implemented with size and SHA-256 verification |
+| Background sort notification and live progress | Implemented with an Android foreground service |
 | Commercially licensed production face models | Required before public commercial release |
 
 ## Desktop synchronization contract

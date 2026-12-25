@@ -8,6 +8,7 @@ import { emptyLocalSortState, type LocalSortState } from './sortTypes';
 const LIBRARY_KEY = 'quacksort.local-library.v1';
 const libraryDirectory = Platform.OS === 'web' ? null : new Directory(Paths.document, 'quacksort-gallery');
 const manifestFile = libraryDirectory ? new File(libraryDirectory, 'library.json') : null;
+let nativeSaveQueue: Promise<void> = Promise.resolve();
 
 type LocalLibraryState = {
   photos: ApiPhoto[];
@@ -22,9 +23,9 @@ function defaultProfile() {
   return { name: 'My gallery' };
 }
 
-function readNativeState(): LocalLibraryState {
+async function readNativeState(): Promise<LocalLibraryState> {
   if (!manifestFile?.exists) return { photos: [], favoritePhotoIds: [], albums: [], people: [], sortState: emptyLocalSortState(), profile: defaultProfile() };
-  const state = JSON.parse(manifestFile.textSync()) as Partial<LocalLibraryState>;
+  const state = JSON.parse(await manifestFile.text()) as Partial<LocalLibraryState>;
   return {
     photos: state.photos || [],
     favoritePhotoIds: state.favoritePhotoIds || [],
@@ -59,7 +60,11 @@ export async function saveLocalLibrary(state: LocalLibraryState): Promise<void> 
     return;
   }
   libraryDirectory?.create({ idempotent: true, intermediates: true });
-  await manifestFile?.write(serialized);
+  const write = async () => {
+    if (manifestFile) await manifestFile.write(serialized);
+  };
+  nativeSaveQueue = nativeSaveQueue.then(write, write);
+  await nativeSaveQueue;
 }
 
 export async function storePickerPhoto(

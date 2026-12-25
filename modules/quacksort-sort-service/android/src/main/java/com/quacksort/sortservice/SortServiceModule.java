@@ -50,7 +50,7 @@ public class SortServiceModule extends ReactContextBaseJavaModule {
     }
 
     @ReactMethod
-    public void finish(boolean success, String message) {
-        SortingForegroundService.finish(success, message);
+    public void finish(String status, String message) {
+        SortingForegroundService.finish(status, message);
     }
 }

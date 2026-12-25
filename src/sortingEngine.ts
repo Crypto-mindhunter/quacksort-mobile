@@ -567,12 +567,30 @@ export async function downloadSortingResources(
   onProgress(100, 'Sorting model ready');
 }
 
+export type LocalSortControl = {
+  paused: boolean;
+  cancelled: boolean;
+};
+
+export type LocalSortResult = {
+  photos: ApiPhoto[];
+  sortState: LocalSortState;
+};
+
+export class LocalSortCancelledError extends Error {
+  constructor(public readonly partialResult: LocalSortResult) {
+    super('Sorting was cancelled.');
+    this.name = 'LocalSortCancelledError';
+  }
+}
+
 export async function sortPhotosOnDevice(
   photos: ApiPhoto[],
   previousState: LocalSortState,
   onProgress: (percent: number, message: string) => void,
   onCheckpoint?: (photos: ApiPhoto[], sortState: LocalSortState) => void,
-): Promise<{ photos: ApiPhoto[]; sortState: LocalSortState }> {
+  control: LocalSortControl = { paused: false, cancelled: false },
+): Promise<LocalSortResult> {
   if (!sortingResourcesReady()) throw new Error('Download the sorting model first.');
   const needsFreshEmbeddings = previousState.modelVersion !== MODEL_VERSION;
   const pending = photos.filter(
@@ -608,12 +626,54 @@ export async function sortPhotosOnDevice(
       : {};
   let incrementalClusterId =
     previousState.modelVersion === MODEL_VERSION ? previousState.nextClusterId : 0;
+  function finalizeResults(): LocalSortResult {
+    const nextClusterId = assignStableClusters(
+      observations,
+      previousState.modelVersion === MODEL_VERSION ? previousState.centroids : {},
+      previousState.modelVersion === MODEL_VERSION ? previousState.nextClusterId : 0,
+    );
+    for (const photoId of results.keys()) {
+      if (results.get(photoId)?.status === 'failed') continue;
+      const photoObservations = observations.filter((item) => item.photoId === photoId);
+      const personIds = [
+        ...new Set(photoObservations.map((item) => item.cluster).filter((cluster) => cluster >= 0)),
+      ];
+      results.set(photoId, {
+        ...results.get(photoId)!,
+        person_ids: personIds,
+        status: 'done',
+      });
+      retainedFaces[photoId] = photoObservations.map((item) => ({
+        embedding: item.embedding,
+        cluster: item.cluster,
+        thumbnailUri: item.thumbnailUri,
+        score: item.score,
+      }));
+    }
+    return {
+      photos: photos.map((photo) => results.get(photo.id) || photo),
+      sortState: {
+        modelVersion: MODEL_VERSION,
+        facesByPhoto: retainedFaces,
+        centroids: recalculateLocalCentroids(retainedFaces),
+        nextClusterId,
+      },
+    };
+  }
+  const waitForControl = async () => {
+    while (control.paused && !control.cancelled) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 250));
+    }
+    if (control.cancelled) throw new LocalSortCancelledError(finalizeResults());
+  };
 
   for (const photo of pending) {
+    await waitForControl();
     try {
       const baseProgress = (completed / pending.length) * 80;
       onProgress(Math.floor(baseProgress), `Reading ${photo.original_name}`);
       await yieldToUI();
+      await waitForControl();
       const decoded = await Promise.race([
         decodeImage(photo.source_url || photo.thumbnail_url, 640),
         new Promise<never>((_, reject) =>
@@ -625,6 +685,7 @@ export async function sortPhotosOnDevice(
       ]);
       onProgress(Math.floor(baseProgress + 80 / pending.length * 0.2), `Detecting faces in ${photo.original_name}`);
       await yieldToUI();
+      await waitForControl();
       const detectorImage: RawImage = {
         rgba: new Uint8Array(640 * 640 * 4),
         width: 640,
@@ -648,6 +709,7 @@ export async function sortPhotosOnDevice(
       ]);
       const photoObservations: FaceObservation[] = [];
       for (const [faceIndex, face] of detection.faces.entries()) {
+        await waitForControl();
         onProgress(
           Math.floor(baseProgress + 80 / pending.length * (0.25 + (faceIndex / Math.max(1, detection.faces.length)) * 0.65)),
           `Matching face ${faceIndex + 1}/${detection.faces.length}`,
@@ -663,6 +725,7 @@ export async function sortPhotosOnDevice(
             ),
           ),
         ]);
+        await waitForControl();
         photoObservations.push({
           photoId: photo.id,
           embedding,
@@ -693,6 +756,7 @@ export async function sortPhotosOnDevice(
         score: item.score,
       }));
     } catch (error) {
+      if (error instanceof LocalSortCancelledError) throw error;
       results.set(photo.id, { ...photo, status: 'failed' });
       console.error(`Could not analyze ${photo.original_name}`, error);
     }
@@ -708,39 +772,10 @@ export async function sortPhotosOnDevice(
         nextClusterId: incrementalClusterId,
       });
     }
+    await waitForControl();
     await yieldToUI();
   }
-  const nextClusterId = assignStableClusters(
-    observations,
-    previousState.modelVersion === MODEL_VERSION ? previousState.centroids : {},
-    previousState.modelVersion === MODEL_VERSION ? previousState.nextClusterId : 0,
-  );
-  for (const photoId of results.keys()) {
-    if (results.get(photoId)?.status === 'failed') continue;
-    const photoObservations = observations.filter((item) => item.photoId === photoId);
-    const personIds = [
-      ...new Set(photoObservations.map((item) => item.cluster).filter((cluster) => cluster >= 0)),
-    ];
-    results.set(photoId, {
-      ...results.get(photoId)!,
-      person_ids: personIds,
-      status: 'done',
-    });
-    retainedFaces[photoId] = photoObservations.map((item) => ({
-      embedding: item.embedding,
-      cluster: item.cluster,
-      thumbnailUri: item.thumbnailUri,
-      score: item.score,
-    }));
-  }
+  await waitForControl();
   onProgress(92, 'Building personal galleries');
-  return {
-    photos: photos.map((photo) => results.get(photo.id) || photo),
-    sortState: {
-      modelVersion: MODEL_VERSION,
-      facesByPhoto: retainedFaces,
-      centroids: recalculateLocalCentroids(retainedFaces),
-      nextClusterId,
-    },
-  };
+  return finalizeResults();
 }

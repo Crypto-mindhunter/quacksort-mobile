@@ -9,11 +9,58 @@
 
 ## Audit baseline
 
-- Current baseline: `v1.0.11`
+- Current baseline: `v1.0.26`
 - TypeScript and Expo Android prebuild pass.
 - Demo photos, people, and albums are removed from initial app state.
 - Native ONNX Runtime starts lazily and is linked for Android.
-- Real-device face sorting and the new local person controls still require Pixel validation.
+- Android NNAPI is attempted before optimized CPU execution, with unsupported
+  operations falling back to CPU.
+- Foreground/background progress is retained across tab switching and reflected
+  in a live notification with completion/failure results.
+- Real-device face sorting, hardware-provider delegation, and the new local
+  controls still require Pixel timing and memory validation.
+
+## Dependency, motion, and performance audit (2026-12-25)
+
+Completed:
+
+- Removed unused `expo-blur` and `expo-document-picker`.
+- Updated React/React DOM to 19.3.1 and `react-native-svg` to 15.16.2.
+- Kept Expo 58.1.5 and React Native 0.88.2 on the currently compatible stack.
+- Kept only Sort and More mounted so active jobs retain state without keeping
+  animations from Home, People, and Albums running off-screen.
+- Added reduced-motion handling to tab and sheet transitions.
+- Retained native-driver animations for opacity, translation, and scale.
+- Reused FlatList virtualization limits for long photo libraries.
+- Serialized local manifest writes to prevent stale checkpoint races.
+- Changed library manifest loading from synchronous to asynchronous file read.
+- Reduced clustering similarity work to one pair pass and reused reciprocal
+  nearest-neighbor results.
+- Reused component photo sets during clustering union operations.
+
+Deferred until a dedicated compatibility cycle:
+
+- React Native 0.89.x
+- React Native Web 0.22.x
+- TypeScript 7
+- ONNX Runtime 1.31.x
+
+Those updates are not patch-level changes for this project. Validate the Expo
+SDK support matrix, NNAPI provider behavior, native Gradle build, face outputs,
+benchmark counts, and Pixel timing before adopting them.
+
+Dependency scan:
+
+- `npm audit` reports 6 moderate and 2 high transitive advisories.
+- The high path is `react-native-svg -> css-select -> css-what/domutils`.
+- QuackSort renders local Lucide icons and does not process untrusted SVG or
+  HTML with this parser, so current runtime exposure is limited.
+- The remaining moderate path is Expo fingerprint build tooling through
+  `minimatch`.
+- `npm audit fix --force` proposes an unsafe Expo 58 to Expo 52 downgrade and
+  must not be used.
+- Recheck after the upstream Expo/React Native SVG dependency trees publish
+  compatible patched versions.
 
 ## P0 — sorting and installation correctness
 

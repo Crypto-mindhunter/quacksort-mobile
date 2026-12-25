@@ -20,6 +20,14 @@ export function cosine(left: number[], right: number[]): number {
   return dot / Math.sqrt(leftNorm * rightNorm);
 }
 
+function normalizedDot(left: number[], right: number[]): number {
+  let dot = 0;
+  for (let index = 0; index < left.length; index += 1) {
+    dot += left[index] * right[index];
+  }
+  return dot;
+}
+
 export function assignStableClusters<T extends ClusterObservation>(
   observations: T[],
   centroids: Record<string, number[]>,
@@ -49,81 +57,57 @@ export function assignStableClusters<T extends ClusterObservation>(
     .map((observation, index) => ({ observation, index }))
     .filter(({ observation }) => observation.cluster === -1);
   const parent = unassigned.map((_, index) => index);
+  const rootPhotos = unassigned.map(({ observation }) =>
+    observation.photoId ? new Set([observation.photoId]) : new Set<string>(),
+  );
   const find = (value: number): number => {
     let current = value;
     while (parent[current] !== current) current = parent[current];
+    let compressed = value;
+    while (parent[compressed] !== current) {
+      const next = parent[compressed];
+      parent[compressed] = current;
+      compressed = next;
+    }
     return current;
   };
   const union = (left: number, right: number) => {
     const leftRoot = find(left);
     const rightRoot = find(right);
     if (leftRoot === rightRoot) return;
-    const leftPhotos = new Set<string>();
-    const rightPhotos = new Set<string>();
-    for (let index = 0; index < unassigned.length; index += 1) {
-      const photoId = unassigned[index].observation.photoId;
-      if (!photoId) continue;
-      if (find(index) === leftRoot) leftPhotos.add(photoId);
-      if (find(index) === rightRoot) rightPhotos.add(photoId);
-    }
-    if ([...leftPhotos].some((photoId) => rightPhotos.has(photoId))) return;
+    if ([...rootPhotos[leftRoot]].some((photoId) => rootPhotos[rightRoot].has(photoId))) return;
     parent[rightRoot] = leftRoot;
+    rootPhotos[rightRoot].forEach((photoId) => rootPhotos[leftRoot].add(photoId));
+    rootPhotos[rightRoot].clear();
   };
+  const nearestIndex = unassigned.map(() => -1);
+  const nearestSimilarity = unassigned.map(() => CLUSTER_THRESHOLD);
   for (let left = 0; left < unassigned.length; left += 1) {
     for (let right = left + 1; right < unassigned.length; right += 1) {
       if (
-        (!unassigned[left].observation.photoId ||
+        !unassigned[left].observation.photoId ||
           !unassigned[right].observation.photoId ||
-          unassigned[left].observation.photoId !== unassigned[right].observation.photoId) &&
-        cosine(
+          unassigned[left].observation.photoId !== unassigned[right].observation.photoId
+      ) {
+        const similarity = normalizedDot(
           unassigned[left].observation.embedding,
           unassigned[right].observation.embedding,
-        ) >= STRONG_CLUSTER_THRESHOLD
-      ) {
-        union(left, right);
+        );
+        if (similarity >= nearestSimilarity[left]) {
+          nearestSimilarity[left] = similarity;
+          nearestIndex[left] = right;
+        }
+        if (similarity >= nearestSimilarity[right]) {
+          nearestSimilarity[right] = similarity;
+          nearestIndex[right] = left;
+        }
+        if (similarity >= STRONG_CLUSTER_THRESHOLD) union(left, right);
       }
     }
   }
   for (let left = 0; left < unassigned.length; left += 1) {
-    let leftBestIndex = -1;
-    let leftBestSimilarity = CLUSTER_THRESHOLD;
-    for (let right = 0; right < unassigned.length; right += 1) {
-      if (
-        right === left ||
-        (unassigned[left].observation.photoId &&
-          unassigned[right].observation.photoId &&
-          unassigned[left].observation.photoId === unassigned[right].observation.photoId)
-      ) continue;
-      const similarity = cosine(
-        unassigned[left].observation.embedding,
-        unassigned[right].observation.embedding,
-      );
-      if (similarity >= leftBestSimilarity) {
-        leftBestSimilarity = similarity;
-        leftBestIndex = right;
-      }
-    }
-    if (leftBestIndex === -1) continue;
-    let rightBestIndex = -1;
-    let rightBestSimilarity = CLUSTER_THRESHOLD;
-    for (let index = 0; index < unassigned.length; index += 1) {
-      if (
-        index === leftBestIndex ||
-        (unassigned[leftBestIndex].observation.photoId &&
-          unassigned[index].observation.photoId &&
-          unassigned[leftBestIndex].observation.photoId ===
-            unassigned[index].observation.photoId)
-      ) continue;
-      const similarity = cosine(
-        unassigned[leftBestIndex].observation.embedding,
-        unassigned[index].observation.embedding,
-      );
-      if (similarity >= rightBestSimilarity) {
-        rightBestSimilarity = similarity;
-        rightBestIndex = index;
-      }
-    }
-    if (rightBestIndex === left) union(left, leftBestIndex);
+    const right = nearestIndex[left];
+    if (right >= 0 && nearestIndex[right] === left) union(left, right);
   }
   const rootToCluster = new Map<number, number>();
   let nextClusterId = startingClusterId;
@@ -166,7 +150,7 @@ export function assignStableClusters<T extends ClusterObservation>(
         const rightGroup = groupMetadata[right];
         if (!leftGroup.faces.length || !rightGroup.faces.length) continue;
         if ([...leftGroup.photos].some((photoId) => rightGroup.photos.has(photoId))) continue;
-        const similarity = cosine(leftGroup.centroid, rightGroup.centroid);
+        const similarity = normalizedDot(leftGroup.centroid, rightGroup.centroid);
         if (
           similarity >= FRAGMENT_MERGE_THRESHOLD &&
           (!best || similarity > best.similarity)

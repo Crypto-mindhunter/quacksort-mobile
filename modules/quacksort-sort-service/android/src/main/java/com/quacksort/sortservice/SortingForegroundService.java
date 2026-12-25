@@ -49,22 +49,22 @@ public class SortingForegroundService extends Service {
         }
     }
 
-    public static void finish(boolean success, String message) {
+    public static void finish(String status, String message) {
         SortingForegroundService instance = runningInstance;
         if (instance != null) {
-            instance.showResult(success, message);
+            instance.showResult(status, message);
         }
         pendingProgress = 0;
         pendingMessage = null;
     }
 
-    private void showResult(boolean success, String message) {
+    private void showResult(String status, String message) {
         NotificationManager manager =
                 (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         stopForeground(true);
         manager.notify(
                 RESULT_NOTIFICATION_ID,
-                buildResultNotification(success, message)
+                buildResultNotification(status, message)
         );
         stopSelf();
     }
@@ -96,7 +96,7 @@ public class SortingForegroundService extends Service {
         return notification;
     }
 
-    private Notification buildResultNotification(boolean success, String message) {
+    private Notification buildResultNotification(String status, String message) {
         Intent launchIntent = getPackageManager().getLaunchIntentForPackage(getPackageName());
         PendingIntent pendingIntent = PendingIntent.getActivity(
                 this,
@@ -104,8 +104,14 @@ public class SortingForegroundService extends Service {
                 launchIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
+        String title = "Sorting needs attention";
+        if ("completed".equals(status)) {
+            title = "QuackSort finished sorting";
+        } else if ("cancelled".equals(status)) {
+            title = "QuackSort sorting stopped";
+        }
         return new Notification.Builder(this, CHANNEL_ID)
-                .setContentTitle(success ? "QuackSort finished sorting" : "Sorting needs attention")
+                .setContentTitle(title)
                 .setContentText(message)
                 .setSmallIcon(getApplicationInfo().icon)
                 .setContentIntent(pendingIntent)

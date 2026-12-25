@@ -32,6 +32,8 @@ import {
   ListFilter,
   LockKeyhole,
   MoreHorizontal,
+  Pause,
+  Play,
   Plus,
   QrCode,
   Search,
@@ -94,10 +96,12 @@ import {
 } from './src/localLibrary';
 import {
   downloadSortingResources,
+  LocalSortCancelledError,
   localClusterConfidence,
   recalculateLocalCentroids,
   sortPhotosOnDevice,
   sortingResourcesReady,
+  type LocalSortControl,
 } from './src/sortingEngine';
 import { emptyLocalSortState, type LocalSortState } from './src/sortTypes';
 import {
@@ -729,12 +733,15 @@ function SortScreen({
 }) {
   const [progress, setProgress] = useState(0);
   const [running, setRunning] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const [activeJob, setActiveJob] = useState<SortJob | null>(null);
   const [importedPhotos, setImportedPhotos] = useState(0);
   const [error, setError] = useState('');
   const [localStatus, setLocalStatus] = useState('');
   const [resourcesReady, setResourcesReady] = useState(false);
   const [downloadingResources, setDownloadingResources] = useState(false);
+  const sortControl = useRef<LocalSortControl>({ paused: false, cancelled: false });
 
   useEffect(() => {
     setResourcesReady(sortingResourcesReady());
@@ -858,6 +865,9 @@ function SortScreen({
         );
         return;
       }
+      sortControl.current = { paused: false, cancelled: false };
+      setPaused(false);
+      setCancelling(false);
       setRunning(true);
       setProgress(0);
       let serviceFinished = false;
@@ -893,27 +903,49 @@ function SortScreen({
           (photos, state) => {
             onLocalPhotosSorted(photos, state);
           },
+          sortControl.current,
         );
         onLocalPhotosSorted(result.photos, result.sortState);
         setProgress(100);
         setError('');
         setLocalStatus('');
-        await finishSortingService(true, 'Your photos are organized and ready to view.');
+        await finishSortingService('completed', 'Your photos are organized and ready to view.');
         serviceFinished = true;
         onNotify('On-device face sorting complete');
         if (Platform.OS !== 'web') {
           void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         }
       } catch (sortError) {
+        if (sortError instanceof LocalSortCancelledError) {
+          onLocalPhotosSorted(
+            sortError.partialResult.photos,
+            sortError.partialResult.sortState,
+          );
+          setError('');
+          setLocalStatus('Sorting stopped. Completed photos were saved.');
+          await finishSortingService(
+            'cancelled',
+            'Sorting stopped. Completed photos were saved.',
+          );
+          serviceFinished = true;
+          onNotify('Sorting stopped. Completed progress was saved');
+          return;
+        }
         const message = sortError instanceof Error ? sortError.message : 'Local sorting failed.';
         setError(message);
-        await finishSortingService(false, message);
+        await finishSortingService('error', message);
         serviceFinished = true;
+        if (Platform.OS !== 'web') {
+          void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+        }
       } finally {
         if (Platform.OS !== 'web') {
           if (!serviceFinished) await stopSortingService();
           await deactivateKeepAwake('quacksort-local-sort');
         }
+        sortControl.current = { paused: false, cancelled: false };
+        setPaused(false);
+        setCancelling(false);
         setRunning(false);
       }
       return;
@@ -928,6 +960,41 @@ function SortScreen({
       setRunning(false);
       setError(sortError instanceof Error ? sortError.message : 'Sorting failed to start.');
     }
+  };
+
+  const togglePause = () => {
+    if (cancelling || !running) return;
+    const nextPaused = !paused;
+    sortControl.current.paused = nextPaused;
+    setPaused(nextPaused);
+    const message = nextPaused
+      ? 'Sorting paused. Tap Resume when ready.'
+      : 'Resuming photo sorting…';
+    setLocalStatus(message);
+    updateSortingServiceProgress(progress, message);
+  };
+
+  const requestCancel = () => {
+    if (!running || cancelling) return;
+    Alert.alert(
+      'Stop sorting?',
+      'The active photo step will finish safely, then sorting will stop. Photos already completed will remain organized.',
+      [
+        { text: 'Keep sorting', style: 'cancel' },
+        {
+          text: 'Stop sorting',
+          style: 'destructive',
+          onPress: () => {
+            sortControl.current.cancelled = true;
+            sortControl.current.paused = false;
+            setPaused(false);
+            setCancelling(true);
+            setLocalStatus('Stopping after the current photo stage…');
+            updateSortingServiceProgress(progress, 'Stopping after the current stage…');
+          },
+        },
+      ],
+    );
   };
 
   return (
@@ -1063,7 +1130,11 @@ function SortScreen({
           disabled={running || downloadingResources || eventPhotoCount === 0}
         >
           {running
-            ? 'Sorting locally…'
+            ? cancelling
+              ? 'Stopping sorting…'
+              : paused
+                ? 'Sorting paused'
+                : 'Sorting locally…'
             : downloadingResources
               ? 'Installing model…'
               : !eventId && !resourcesReady
@@ -1076,6 +1147,23 @@ function SortScreen({
                     ? 'Choose photos first'
                   : 'Sort these photos'}
         </Button>
+        {running && !eventId ? (
+          <>
+            <View style={{ height: 8 }} />
+            <Button
+              variant="secondary"
+              icon={paused ? Play : Pause}
+              onPress={togglePause}
+              disabled={cancelling}
+            >
+              {paused ? 'Resume sorting' : 'Pause sorting'}
+            </Button>
+            <View style={{ height: 8 }} />
+            <Button variant="quiet" icon={X} onPress={requestCancel} disabled={cancelling}>
+              {cancelling ? 'Stopping safely…' : 'Cancel sorting'}
+            </Button>
+          </>
+        ) : null}
         {error ? <Text style={styles.inlineError}>{error}</Text> : null}
       </View>
 
@@ -1631,10 +1719,16 @@ function SheetShell({
   children: ReactNode;
 }) {
   const insets = useSafeAreaInsets();
+  const reduceMotion = useReduceMotion();
   const translateY = useRef(new Animated.Value(56)).current;
   const opacity = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
+    if (reduceMotion) {
+      translateY.setValue(0);
+      opacity.setValue(1);
+      return;
+    }
     Animated.parallel([
       Animated.spring(translateY, {
         toValue: 0,
@@ -1648,7 +1742,7 @@ function SheetShell({
         useNativeDriver: nativeAnimations,
       }),
     ]).start();
-  }, [opacity, translateY]);
+  }, [opacity, reduceMotion, translateY]);
 
   return (
     <View style={styles.modalRoot}>
@@ -2666,6 +2760,7 @@ function QuackSortApp() {
   const [galleryPhotos, setGalleryPhotos] = useState<ApiPhoto[]>([]);
   const [syncRevision, setSyncRevision] = useState('');
   const [favoritePhotoIds, setFavoritePhotoIds] = useState<string[]>([]);
+  const reduceMotion = useReduceMotion();
   const fade = useRef(new Animated.Value(1)).current;
   const translate = useRef(new Animated.Value(0)).current;
   const visiblePhotos = useMemo(
@@ -2757,6 +2852,12 @@ function QuackSortApp() {
   const changeScreen = (next: Screen) => {
     if (next === screen) return;
     appTap();
+    if (reduceMotion) {
+      fade.setValue(1);
+      translate.setValue(0);
+      setScreen(next);
+      return;
+    }
     Animated.parallel([
       Animated.timing(fade, { toValue: 0, duration: 110, useNativeDriver: nativeAnimations }),
       Animated.timing(translate, {
@@ -3563,12 +3664,8 @@ function QuackSortApp() {
             },
           ]}
         >
-          <View
-            style={[styles.screenLayer, screen !== 'home' && styles.screenLayerHidden]}
-            accessibilityElementsHidden={screen !== 'home'}
-            importantForAccessibility={screen === 'home' ? 'yes' : 'no-hide-descendants'}
-            pointerEvents={screen === 'home' ? 'auto' : 'none'}
-          >
+          {screen === 'home' ? (
+            <View style={styles.screenLayer}>
             <HomeScreen
               backendEvent={backendEvent}
               backendPhotos={visiblePhotos}
@@ -3589,7 +3686,8 @@ function QuackSortApp() {
                 importCancelRef.current = true;
               }}
             />
-          </View>
+            </View>
+          ) : null}
           <View
             style={[styles.screenLayer, screen !== 'sort' && styles.screenLayerHidden]}
             accessibilityElementsHidden={screen !== 'sort'}
@@ -3609,12 +3707,8 @@ function QuackSortApp() {
               localSortState={localSortState}
             />
           </View>
-          <View
-            style={[styles.screenLayer, screen !== 'people' && styles.screenLayerHidden]}
-            accessibilityElementsHidden={screen !== 'people'}
-            importantForAccessibility={screen === 'people' ? 'yes' : 'no-hide-descendants'}
-            pointerEvents={screen === 'people' ? 'auto' : 'none'}
-          >
+          {screen === 'people' ? (
+            <View style={styles.screenLayer}>
             <PeopleScreen
               backendPeople={visiblePeople}
               openPerson={(person) => {
@@ -3633,13 +3727,10 @@ function QuackSortApp() {
                 }
               }}
             />
-          </View>
-          <View
-            style={[styles.screenLayer, screen !== 'albums' && styles.screenLayerHidden]}
-            accessibilityElementsHidden={screen !== 'albums'}
-            importantForAccessibility={screen === 'albums' ? 'yes' : 'no-hide-descendants'}
-            pointerEvents={screen === 'albums' ? 'auto' : 'none'}
-          >
+            </View>
+          ) : null}
+          {screen === 'albums' ? (
+            <View style={styles.screenLayer}>
             <AlbumsScreen
               onCreate={() => setSheet('createAlbum')}
               backendAlbums={visibleAlbums}
@@ -3654,7 +3745,8 @@ function QuackSortApp() {
                 setSheet('album');
               }}
             />
-          </View>
+            </View>
+          ) : null}
           <View
             style={[styles.screenLayer, screen !== 'more' && styles.screenLayerHidden]}
             accessibilityElementsHidden={screen !== 'more'}
