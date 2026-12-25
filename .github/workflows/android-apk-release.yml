@@ -76,7 +76,10 @@ jobs:
           CI: "1"
           EXPO_PUBLIC_DEMO_MODE: ${{ env.APK_BUILD_MODE == 'demo' && 'true' || 'false' }}
           EXPO_PUBLIC_API_URL: ${{ inputs.api_url }}
-        run: npx expo prebuild --platform android --no-install
+        run: |
+          npx expo prebuild --platform android --no-install
+          sed -i '/^org.gradle.jvmargs=/d' android/gradle.properties
+          printf '\norg.gradle.jvmargs=-Xmx2048m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8\n' >> android/gradle.properties
 
       - name: Build Android APK
         working-directory: android

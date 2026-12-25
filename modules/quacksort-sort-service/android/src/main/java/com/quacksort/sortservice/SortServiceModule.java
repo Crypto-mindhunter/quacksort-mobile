@@ -43,4 +43,9 @@ public class SortServiceModule extends ReactContextBaseJavaModule {
         );
         promise.resolve(true);
     }
+
+    @ReactMethod
+    public void update(int progress, String message) {
+        SortingForegroundService.updateProgress(progress, message);
+    }
 }

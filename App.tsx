@@ -3,7 +3,11 @@ import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
-import { startSortingService, stopSortingService } from 'quacksort-sort-service';
+import {
+  startSortingService,
+  stopSortingService,
+  updateSortingServiceProgress,
+} from 'quacksort-sort-service';
 import * as MediaLibrary from 'expo-media-library/legacy';
 import * as SystemUI from 'expo-system-ui';
 import {
@@ -871,6 +875,7 @@ function SortScreen({
           (percent, message) => {
             setProgress(percent);
             setLocalStatus(message);
+            updateSortingServiceProgress(percent, message);
           },
           (photos, state) => {
             onLocalPhotosSorted(photos, state);
@@ -1314,6 +1319,31 @@ function MoreScreen({
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateProgress, setUpdateProgress] = useState<number | null>(null);
 
+  const installUpdate = async (update: Awaited<ReturnType<typeof checkForAppUpdate>>) => {
+    setUpdateProgress(0);
+    try {
+      await downloadAndInstallAppUpdate(update, setUpdateProgress);
+    } catch (error) {
+      Alert.alert(
+        'Update failed',
+        error instanceof Error ? error.message : 'Please try again later.',
+        [
+          {
+            text: 'Open in browser',
+            onPress: () => void Linking.openURL(update.downloadUrl),
+          },
+          {
+            text: 'Try again',
+            onPress: () => void installUpdate(update),
+          },
+          { text: 'Cancel', style: 'cancel' },
+        ],
+      );
+    } finally {
+      setUpdateProgress(null);
+    }
+  };
+
   const checkForUpdates = async () => {
     if (checkingUpdate) return;
     setCheckingUpdate(true);
@@ -1335,15 +1365,7 @@ function MoreScreen({
           {
             text: 'Download and update',
             onPress: () => {
-              setUpdateProgress(0);
-              void downloadAndInstallAppUpdate(update, setUpdateProgress)
-                .catch((error) => {
-                  Alert.alert(
-                    'Update failed',
-                    error instanceof Error ? error.message : 'Please try again later.',
-                  );
-                })
-                .finally(() => setUpdateProgress(null));
+              void installUpdate(update);
             },
           },
           {
@@ -1358,6 +1380,16 @@ function MoreScreen({
       Alert.alert(
         'Could not check for updates',
         error instanceof Error ? error.message : 'Please try again later.',
+        [
+          {
+            text: 'Open GitHub releases',
+            onPress: () =>
+              void Linking.openURL(
+                'https://github.com/Crypto-mindhunter/quacksort-mobile/releases/latest',
+              ),
+          },
+          { text: 'Cancel', style: 'cancel' },
+        ],
       );
     } finally {
       setCheckingUpdate(false);
@@ -3504,7 +3536,12 @@ function QuackSortApp() {
             },
           ]}
         >
-          {screen === 'home' ? (
+          <View
+            style={[styles.screenLayer, screen !== 'home' && styles.screenLayerHidden]}
+            accessibilityElementsHidden={screen !== 'home'}
+            importantForAccessibility={screen === 'home' ? 'yes' : 'no-hide-descendants'}
+            pointerEvents={screen === 'home' ? 'auto' : 'none'}
+          >
             <HomeScreen
               backendEvent={backendEvent}
               backendPhotos={visiblePhotos}
@@ -3525,8 +3562,13 @@ function QuackSortApp() {
                 importCancelRef.current = true;
               }}
             />
-          ) : null}
-          {screen === 'sort' ? (
+          </View>
+          <View
+            style={[styles.screenLayer, screen !== 'sort' && styles.screenLayerHidden]}
+            accessibilityElementsHidden={screen !== 'sort'}
+            importantForAccessibility={screen === 'sort' ? 'yes' : 'no-hide-descendants'}
+            pointerEvents={screen === 'sort' ? 'auto' : 'none'}
+          >
             <SortScreen
               eventId={serverOnline ? backendEvent?.id || null : null}
               eventPhotoCount={visiblePhotos.length}
@@ -3539,8 +3581,13 @@ function QuackSortApp() {
               onLocalPhotosSorted={applyLocalSortResults}
               localSortState={localSortState}
             />
-          ) : null}
-          {screen === 'people' ? (
+          </View>
+          <View
+            style={[styles.screenLayer, screen !== 'people' && styles.screenLayerHidden]}
+            accessibilityElementsHidden={screen !== 'people'}
+            importantForAccessibility={screen === 'people' ? 'yes' : 'no-hide-descendants'}
+            pointerEvents={screen === 'people' ? 'auto' : 'none'}
+          >
             <PeopleScreen
               backendPeople={visiblePeople}
               openPerson={(person) => {
@@ -3559,8 +3606,13 @@ function QuackSortApp() {
                 }
               }}
             />
-          ) : null}
-          {screen === 'albums' ? (
+          </View>
+          <View
+            style={[styles.screenLayer, screen !== 'albums' && styles.screenLayerHidden]}
+            accessibilityElementsHidden={screen !== 'albums'}
+            importantForAccessibility={screen === 'albums' ? 'yes' : 'no-hide-descendants'}
+            pointerEvents={screen === 'albums' ? 'auto' : 'none'}
+          >
             <AlbumsScreen
               onCreate={() => setSheet('createAlbum')}
               backendAlbums={visibleAlbums}
@@ -3575,14 +3627,19 @@ function QuackSortApp() {
                 setSheet('album');
               }}
             />
-          ) : null}
-          {screen === 'more' ? (
+          </View>
+          <View
+            style={[styles.screenLayer, screen !== 'more' && styles.screenLayerHidden]}
+            accessibilityElementsHidden={screen !== 'more'}
+            importantForAccessibility={screen === 'more' ? 'yes' : 'no-hide-descendants'}
+            pointerEvents={screen === 'more' ? 'auto' : 'none'}
+          >
             <MoreScreen
               openSheet={setSheet}
               openScreen={changeScreen}
               profile={profile}
             />
-          ) : null}
+          </View>
         </Animated.View>
         <BottomNav current={screen} onChange={changeScreen} />
       </SafeAreaView>
@@ -3761,6 +3818,12 @@ const styles = StyleSheet.create({
   },
   screen: {
     flex: 1,
+  },
+  screenLayer: {
+    flex: 1,
+  },
+  screenLayerHidden: {
+    display: 'none',
   },
   scrollContent: {
     paddingHorizontal: 18,

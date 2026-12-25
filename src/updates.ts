@@ -96,16 +96,43 @@ export async function downloadAndInstallAppUpdate(
   }
 
   const destination = new File(Paths.cache, `QuackSort-v${update.latestVersion}.apk`);
-  if (destination.exists) destination.delete();
-  const task = new DownloadTask(update.downloadUrl, destination, {
-    onProgress: ({ bytesWritten, totalBytes }) => {
-      if (totalBytes > 0) {
-        onProgress(Math.min(100, Math.round((bytesWritten / totalBytes) * 100)));
+  let downloaded: File | null = null;
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    if (destination.exists) destination.delete();
+    onProgress(0);
+    try {
+      const task = new DownloadTask(update.downloadUrl, destination, {
+        onProgress: ({ bytesWritten, totalBytes }) => {
+          if (totalBytes > 0) {
+            onProgress(Math.min(100, Math.round((bytesWritten / totalBytes) * 100)));
+          }
+        },
+      });
+      const nextDownload = await task.downloadAsync();
+      if (!nextDownload) {
+        throw new Error('The APK download was paused. Please try again.');
       }
-    },
-  });
-  const downloaded = await task.downloadAsync();
-  if (!downloaded) throw new Error('The APK download was paused. Please try again.');
+      downloaded = nextDownload;
+      break;
+    } catch (error) {
+      lastError = error;
+      if (attempt === 2) throw new Error(
+        `GitHub could not provide the APK after two attempts. ${
+          error instanceof Error ? error.message : 'Please check your connection and try again.'
+        }`,
+      );
+      if (destination.exists) destination.delete();
+      await new Promise((resolve) => setTimeout(resolve, 750));
+    }
+  }
+  if (!downloaded) {
+    throw new Error(
+      lastError instanceof Error
+        ? lastError.message
+        : 'The APK download could not be started.',
+    );
+  }
   if (!update.digest) throw new Error('This release does not provide an APK checksum.');
   const actualDigest = await sha256File(downloaded.uri);
   if (actualDigest.toLowerCase() !== update.digest.toLowerCase()) {
