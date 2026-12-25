@@ -2,7 +2,7 @@ import { AppState, Image, Platform } from 'react-native';
 import { Directory, DownloadTask, File, Paths } from 'expo-file-system';
 import * as ImageManipulator from 'expo-image-manipulator';
 import type { InferenceSession, Tensor as OrtTensor } from 'onnxruntime-react-native';
-import jpeg from 'jpeg-js';
+import * as jpeg from 'jpeg-js';
 import { sha256File } from 'quacksort-file-hash';
 import type { ApiPhoto } from './api';
 import type { LocalSortState } from './sortTypes';
@@ -16,12 +16,20 @@ const MODEL_URL =
 const MODEL_ZIP_SIZE = 288_621_354;
 const MODEL_ZIP_SHA256 =
   '80ffe37d8a5940d59a7384c201a2a38d4741f2f3c51eef46ebb28218a7b0ca2f';
-const MODEL_NAMES = ['det_10g.onnx', 'w600k_r50.onnx', '2d106det.onnx'] as const;
+const MODEL_NAMES = ['det_10g.onnx', 'w600k_r50.onnx'] as const;
+const LEGACY_UNUSED_MODEL_NAMES = ['2d106det.onnx'] as const;
 const MODEL_METADATA_NAMES = ['MODEL.LICENSE', 'manifest.json'] as const;
 const MODEL_DIRECTORY = new Directory(Paths.document, 'quacksort-models', 'buffalo_l');
 const MODEL_STATUS_FILE = new File(MODEL_DIRECTORY, 'ready.json');
-const MODEL_VERSION = 'buffalo_l@model-zoo-2026-09-03+notebook-baseline-v6';
+const MODEL_VERSION = 'buffalo_l@model-zoo-2026-09-03+notebook-baseline-v7';
 const PHOTO_TIMEOUT_MS = 45_000;
+type JpegCodec = typeof jpeg & {
+  encode: (
+    image: { width: number; height: number; data: Uint8Array },
+    quality?: number,
+  ) => { data: Uint8Array };
+};
+const jpegCodec = jpeg as JpegCodec;
 
 type RawImage = {
   rgba: Uint8Array;
@@ -41,6 +49,7 @@ type FaceObservation = {
   cluster: number;
   score: number;
   thumbnailUri?: string;
+  area: number;
 };
 
 let detectorSession: InferenceSession | null = null;
@@ -293,52 +302,45 @@ async function loadSessions(): Promise<
 }
 
 async function createFaceThumbnail(
-  sourceUri: string,
+  image: RawImage,
   face: FaceDetection,
-  sourceWidth: number,
-  sourceHeight: number,
-  decodedWidth: number,
-  decodedHeight: number,
   photoId: string,
   faceIndex: number,
 ): Promise<string | undefined> {
   const width = face.box[2] - face.box[0];
   const height = face.box[3] - face.box[1];
-  const side = Math.max(width, height) * 1.5;
+  const side = Math.round(Math.max(width, height) * 1.5);
   const centerX = (face.box[0] + face.box[2]) / 2;
   const centerY = (face.box[1] + face.box[3]) / 2;
-  const originX = Math.max(
-    0,
-    Math.floor((centerX - side / 2) * sourceWidth / decodedWidth),
-  );
-  const originY = Math.max(
-    0,
-    Math.floor((centerY - side / 2) * sourceHeight / decodedHeight),
-  );
-  const originalSideX = Math.ceil(side * sourceWidth / decodedWidth);
-  const originalSideY = Math.ceil(side * sourceHeight / decodedHeight);
-  const squareSide = Math.min(originalSideX, originalSideY);
-  const cropWidth = Math.min(
-    sourceWidth - originX,
-    squareSide,
-  );
-  const cropHeight = Math.min(
-    sourceHeight - originY,
-    squareSide,
-  );
-  if (cropWidth <= 0 || cropHeight <= 0) return undefined;
-  const result = await ImageManipulator.manipulateAsync(
-    sourceUri,
-    [
-      { crop: { originX, originY, width: cropWidth, height: cropHeight } },
-      { resize: { width: 112, height: 112 } },
-    ],
-    { compress: 0.82, format: ImageManipulator.SaveFormat.JPEG },
-  );
+  if (side <= 0) return undefined;
+  const left = Math.round(centerX - side / 2);
+  const top = Math.round(centerY - side / 2);
+  const rgba = new Uint8Array(112 * 112 * 4);
+  const replicate = (value: number, maximum: number) =>
+    Math.max(0, Math.min(maximum - 1, value));
+  for (let y = 0; y < 112; y += 1) {
+    const sourceY = replicate(
+      Math.round(top + ((y + 0.5) * side) / 112),
+      image.height,
+    );
+    for (let x = 0; x < 112; x += 1) {
+      const sourceX = replicate(
+        Math.round(left + ((x + 0.5) * side) / 112),
+        image.width,
+      );
+      const source = (sourceY * image.width + sourceX) * 4;
+      const target = (y * 112 + x) * 4;
+      rgba[target] = image.rgba[source];
+      rgba[target + 1] = image.rgba[source + 1];
+      rgba[target + 2] = image.rgba[source + 2];
+      rgba[target + 3] = 255;
+    }
+  }
+  const encoded = jpegCodec.encode({ data: rgba, width: 112, height: 112 }, 82);
   const directory = new Directory(Paths.document, 'quacksort-gallery', 'face-thumbnails');
   directory.create({ idempotent: true, intermediates: true });
   const target = new File(directory, `${photoId}-${faceIndex}.jpg`);
-  await new File(result.uri).copy(target, { overwrite: true });
+  await target.write(new Uint8Array(encoded.data));
   return target.uri;
 }
 
@@ -491,6 +493,10 @@ function qualityScore(image: RawImage, faces: FaceDetection[]): number {
 
 export function sortingResourcesReady(): boolean {
   if (Platform.OS === 'web') return false;
+  LEGACY_UNUSED_MODEL_NAMES.forEach((name) => {
+    const file = new File(MODEL_DIRECTORY, name);
+    if (file.exists) file.delete();
+  });
   return MODEL_STATUS_FILE.exists && MODEL_NAMES.every((name) =>
     new File(MODEL_DIRECTORY, name).exists,
   );
@@ -661,6 +667,7 @@ export async function sortPhotosOnDevice(
         cluster: item.cluster,
         thumbnailUri: item.thumbnailUri,
         score: item.score,
+        area: item.area,
       }));
     }
     const result: LocalSortResult = {
@@ -756,13 +763,12 @@ export async function sortPhotosOnDevice(
           embedding,
           cluster: -1,
           score: face.score,
+          area:
+            (face.box[2] - face.box[0]) *
+            (face.box[3] - face.box[1]),
           thumbnailUri: await createFaceThumbnail(
-            sourceUri,
+            decoded.image,
             face,
-            decoded.originalWidth,
-            decoded.originalHeight,
-            decoded.image.width,
-            decoded.image.height,
             photo.id,
             faceIndex,
           ),
@@ -779,6 +785,7 @@ export async function sortPhotosOnDevice(
         cluster: item.cluster,
         thumbnailUri: item.thumbnailUri,
         score: item.score,
+        area: item.area,
       }));
     } catch (error) {
       if (error instanceof LocalSortCancelledError) throw error;

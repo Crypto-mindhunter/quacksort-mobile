@@ -40,6 +40,8 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
 
       - name: Set up Node.js
         uses: actions/setup-node@v5
@@ -128,12 +130,18 @@ jobs:
           RELEASE_TAG: ${{ steps.prepare.outputs.tag }}
           APK_PATH: ${{ steps.prepare.outputs.apk }}
         run: |
+          STABLE_TAG="$(gh release list --limit 100 --exclude-pre-releases --json tagName --jq '.[0].tagName' 2>/dev/null || true)"
           CHANGE_SUMMARY="$(git log -1 --pretty=%s)"
+          if [ -n "$STABLE_TAG" ]; then
+            CHANGE_LIST="$(git log "$STABLE_TAG..HEAD" --pretty='- %s' | grep -v '^$' | head -20 || true)"
+          else
+            CHANGE_LIST="- $CHANGE_SUMMARY"
+          fi
           BUILD_SUMMARY="Standalone UI demo; no backend required."
           if [ "$APK_BUILD_MODE" = "live" ]; then
             BUILD_SUMMARY="Live API build."
           fi
-          RELEASE_NOTES="$(printf "What's new: %s\n\nApp channel: %s\nBuild mode: %s %s\nPhotos and gallery data remain on the device." "$CHANGE_SUMMARY" "$APP_VARIANT" "$APK_BUILD_MODE" "$BUILD_SUMMARY")"
+          RELEASE_NOTES="$(printf "Changes since %s:\n%s\n\nApp channel: %s\nBuild mode: %s %s\nPrivacy: photos and gallery data remain on the device.\nModel license: InsightFace buffalo_l is for non-commercial research/demo use only." "${STABLE_TAG:-initial release}" "$CHANGE_LIST" "$APP_VARIANT" "$APK_BUILD_MODE" "$BUILD_SUMMARY")"
           if [ "$APP_VARIANT" = "lab" ]; then
             gh release create "$RELEASE_TAG" "$APK_PATH" \
               --repo "$GITHUB_REPOSITORY" \

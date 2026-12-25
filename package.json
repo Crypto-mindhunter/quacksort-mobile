@@ -1,6 +1,6 @@
 {
   "name": "quacksortmobile",
-  "version": "1.0.29",
+  "version": "1.0.30",
   "main": "index.ts",
   "dependencies": {
     "@expo/metro-runtime": "~58.0.19",

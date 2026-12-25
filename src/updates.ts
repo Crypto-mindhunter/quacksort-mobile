@@ -10,7 +10,7 @@ export const APP_VARIANT =
   process.env.EXPO_PUBLIC_APP_VARIANT === 'lab' ? 'lab' : 'stable';
 export const APP_DISPLAY_NAME =
   APP_VARIANT === 'lab' ? 'QuackSort Lab' : 'QuackSort';
-const CURRENT_BUILD_ID = Number.parseInt(
+export const CURRENT_BUILD_ID = Number.parseInt(
   process.env.EXPO_PUBLIC_BUILD_ID || '0',
   10,
 ) || 0;
@@ -38,6 +38,9 @@ export type AppUpdate = {
   apkSize: number;
   digest: string | null;
   releaseTag: string;
+  currentBuildId: number;
+  latestBuildId: number;
+  publishedAt: string | null;
 };
 
 function versionParts(version: string): number[] {
@@ -118,6 +121,9 @@ export async function checkForAppUpdate(currentVersion: string): Promise<AppUpda
         apkSize: 0,
         digest: null,
         releaseTag: '',
+        currentBuildId: CURRENT_BUILD_ID,
+        latestBuildId: CURRENT_BUILD_ID,
+        publishedAt: null,
       };
     }
     const release = latest.release;
@@ -140,6 +146,9 @@ export async function checkForAppUpdate(currentVersion: string): Promise<AppUpda
       apkSize: apkAsset?.size || 0,
       digest: apkAsset?.digest?.replace(/^sha256:/, '') || null,
       releaseTag: release.tag_name,
+      currentBuildId: CURRENT_BUILD_ID,
+      latestBuildId: latest.parsed.buildId,
+      publishedAt: release.published_at || null,
     };
   } finally {
     clearTimeout(timeout);

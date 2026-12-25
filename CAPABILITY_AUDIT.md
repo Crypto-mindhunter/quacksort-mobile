@@ -8,7 +8,8 @@
 | Incremental mtime/size processing | Implemented |
 | EXIF orientation and sideways retry | Implemented |
 | Face quality, blur, and area filtering | Implemented |
-| AuraFace / Buffalo-L 106-landmark model pipeline | Implemented; Buffalo-L is the local fallback |
+| AuraFace / Buffalo-L model pipeline | Implemented; recognition uses the detector's 5 points |
+| 106-point landmark use | Not used by notebook clustering/thumbnails; removed from mobile storage |
 | HDBSCAN clustering | Implemented |
 | Merge/split cluster refinement | Implemented |
 | Stable assignments on unchanged reruns | Implemented |

@@ -88,6 +88,7 @@ import packageInfo from './package.json';
 import {
   APP_DISPLAY_NAME,
   APP_VARIANT,
+  CURRENT_BUILD_ID,
   checkForAppUpdate,
   downloadAndInstallAppUpdate,
 } from './src/updates';
@@ -145,6 +146,7 @@ import type {
 import { matchEnrollments } from './src/identityMatching';
 
 type Screen = 'home' | 'sort' | 'people' | 'albums' | 'more';
+type AlbumCreationMode = 'selected' | 'best' | 'favorites' | 'all';
 type Sheet =
   | 'events'
   | 'createEvent'
@@ -1547,26 +1549,20 @@ function MoreScreen({
 }) {
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateProgress, setUpdateProgress] = useState<number | null>(null);
+  const [update, setUpdate] = useState<
+    Awaited<ReturnType<typeof checkForAppUpdate>> | null
+  >(null);
+  const [updateError, setUpdateError] = useState('');
+  const [showUpdate, setShowUpdate] = useState(false);
 
   const installUpdate = async (update: Awaited<ReturnType<typeof checkForAppUpdate>>) => {
     setUpdateProgress(0);
+    setUpdateError('');
     try {
       await downloadAndInstallAppUpdate(update, setUpdateProgress);
     } catch (error) {
-      Alert.alert(
-        'Update failed',
+      setUpdateError(
         error instanceof Error ? error.message : 'Please try again later.',
-        [
-          {
-            text: 'Open in browser',
-            onPress: () => void Linking.openURL(update.downloadUrl),
-          },
-          {
-            text: 'Try again',
-            onPress: () => void installUpdate(update),
-          },
-          { text: 'Cancel', style: 'cancel' },
-        ],
       );
     } finally {
       setUpdateProgress(null);
@@ -1576,50 +1572,16 @@ function MoreScreen({
   const checkForUpdates = async () => {
     if (checkingUpdate) return;
     setCheckingUpdate(true);
+    setUpdateError('');
     try {
-      const update = await checkForAppUpdate(packageInfo.version);
-      if (!update.available) {
-        Alert.alert(
-          'You are up to date',
-          `${APP_DISPLAY_NAME} ${update.currentVersion} is the latest available version.`,
-        );
-        return;
-      }
-
-      Alert.alert(
-        `${APP_DISPLAY_NAME} ${update.latestVersion} is available`,
-        `${Math.round(update.apkSize / 1024 / 1024)} MB\n\n${update.releaseNotes}\n\nThe app will download the APK and then open Android’s installer. Your local photos stay on this device.`,
-        [
-          { text: 'Later', style: 'cancel' },
-          {
-            text: 'Download and update',
-            onPress: () => {
-              void installUpdate(update);
-            },
-          },
-          {
-            text: 'Release details',
-            onPress: () => {
-              void Linking.openURL(update.releaseUrl);
-            },
-          },
-        ],
-      );
+      const nextUpdate = await checkForAppUpdate(packageInfo.version);
+      setUpdate(nextUpdate);
+      setShowUpdate(true);
     } catch (error) {
-      Alert.alert(
-        'Could not check for updates',
+      setUpdateError(
         error instanceof Error ? error.message : 'Please try again later.',
-        [
-          {
-            text: 'Open GitHub releases',
-            onPress: () =>
-              void Linking.openURL(
-                'https://github.com/Crypto-mindhunter/quacksort-mobile/releases',
-              ),
-          },
-          { text: 'Cancel', style: 'cancel' },
-        ],
       );
+      setShowUpdate(true);
     } finally {
       setCheckingUpdate(false);
     }
@@ -1650,7 +1612,9 @@ function MoreScreen({
       subtitle:
         updateProgress !== null
           ? 'Android will open the installer when the download finishes'
-          : `${APP_DISPLAY_NAME} ${packageInfo.version}`,
+          : `${APP_DISPLAY_NAME} ${packageInfo.version}${
+              APP_VARIANT === 'lab' ? ` · Lab build ${CURRENT_BUILD_ID}` : ''
+            }`,
       icon: Download,
       action: () => void checkForUpdates(),
     },
@@ -1736,6 +1700,157 @@ function MoreScreen({
           </Pressable>
         ))}
       </View>
+
+      <Modal
+        transparent
+        visible={showUpdate}
+        animationType="fade"
+        onRequestClose={() => {
+          if (updateProgress === null) setShowUpdate(false);
+        }}
+      >
+        <SheetShell
+          title={
+            update?.available
+              ? 'A new update is ready'
+              : update
+                ? 'You’re up to date'
+                : 'Check for updates'
+          }
+          subtitle={
+            APP_VARIANT === 'lab'
+              ? 'QuackSort Lab beta channel'
+              : 'Stable QuackSort channel'
+          }
+          onClose={() => {
+            if (updateProgress === null) setShowUpdate(false);
+          }}
+        >
+          <View style={styles.updateHero}>
+            <View
+              style={[
+                styles.updateChannelBadge,
+                APP_VARIANT === 'lab' && styles.updateBetaBadge,
+              ]}
+            >
+              <Text style={styles.updateChannelBadgeText}>
+                {APP_VARIANT === 'lab' ? 'BETA · EXPERIMENTAL' : 'STABLE'}
+              </Text>
+            </View>
+            <Text style={styles.updateVersion}>
+              {update?.latestVersion || packageInfo.version}
+              {APP_VARIANT === 'lab'
+                ? ` · b${update?.latestBuildId || CURRENT_BUILD_ID}`
+                : ''}
+            </Text>
+            <Text style={styles.updateCurrentVersion}>
+              Installed: {packageInfo.version}
+              {APP_VARIANT === 'lab' ? ` · b${CURRENT_BUILD_ID}` : ''}
+            </Text>
+            {update?.publishedAt ? (
+              <Text style={styles.updateCurrentVersion}>
+                Published {new Date(update.publishedAt).toLocaleDateString()}
+              </Text>
+            ) : null}
+          </View>
+
+          {update ? (
+            <>
+              <SectionTitle
+                title={update.available ? 'What’s new' : 'Latest release notes'}
+              />
+              <View style={styles.updateNotesCard}>
+                <Text style={styles.updateNotes}>{update.releaseNotes}</Text>
+              </View>
+              <View style={styles.updateNotice}>
+                <ShieldCheck size={18} color={colors.tealDark} />
+                <Text style={styles.updateNoticeText}>
+                  Photos remain on this device. The APK is SHA-256 verified before
+                  Android opens its final install confirmation.
+                </Text>
+              </View>
+              {APP_VARIANT === 'lab' ? (
+                <Text style={styles.updateDisclaimer}>
+                  Lab is a beta testing app. Features can change, regress, or
+                  require reinstalling. Keep the stable QuackSort build for your
+                  preferred release.
+                </Text>
+              ) : null}
+              <Text style={styles.updateDisclaimer}>
+                InsightFace buffalo_l is downloaded separately for
+                non-commercial research/demo use. Review its model license before
+                commercial use.
+              </Text>
+            </>
+          ) : null}
+
+          {updateError ? <Text style={styles.inlineError}>{updateError}</Text> : null}
+
+          {update?.available ? (
+            <>
+              {updateProgress !== null ? (
+                <View style={styles.updateDownload}>
+                  <View style={styles.progressHeader}>
+                    <Text style={styles.progressPhase}>Downloading and verifying</Text>
+                    <Text style={styles.progressPercent}>{updateProgress}%</Text>
+                  </View>
+                  <View style={styles.progressTrack}>
+                    <View
+                      style={[
+                        styles.progressFill,
+                        { width: `${updateProgress}%` },
+                      ]}
+                    />
+                  </View>
+                </View>
+              ) : null}
+              <Button
+                icon={Download}
+                onPress={() => void installUpdate(update)}
+                disabled={updateProgress !== null}
+              >
+                {updateProgress !== null
+                  ? 'Downloading…'
+                  : `Download update · ${Math.max(
+                      1,
+                      Math.round(update.apkSize / 1024 / 1024),
+                    )} MB`}
+              </Button>
+              <View style={{ height: 8 }} />
+              <Button
+                variant="quiet"
+                onPress={() => void Linking.openURL(update.releaseUrl)}
+                disabled={updateProgress !== null}
+              >
+                View GitHub release
+              </Button>
+            </>
+          ) : (
+            <Button
+              variant="secondary"
+              onPress={() => {
+                setShowUpdate(false);
+                setUpdate(null);
+              }}
+            >
+              Done
+            </Button>
+          )}
+
+          {!update && updateError ? (
+            <Button
+              variant="quiet"
+              onPress={() =>
+                void Linking.openURL(
+                  'https://github.com/Crypto-mindhunter/quacksort-mobile/releases',
+                )
+              }
+            >
+              Open releases in browser
+            </Button>
+          ) : null}
+        </SheetShell>
+      </Modal>
 
     </ScrollView>
   );
@@ -1988,7 +2103,11 @@ function AppSheet({
   onSuccess: (message: string) => void;
   onOpen: (sheet: Sheet) => void;
   onCreateEvent: (name: string, date: string) => Promise<void>;
-  onCreateAlbum: (name: string, description: string) => Promise<void>;
+  onCreateAlbum: (
+    name: string,
+    description: string,
+    mode: AlbumCreationMode,
+  ) => Promise<void>;
   onJoinEvent: (eventCode: string) => Promise<void>;
   personPhotos: ApiPhoto[];
   onOpenPersonGallery: () => void;
@@ -2022,6 +2141,14 @@ function AppSheet({
   const [eventCode, setEventCode] = useState('');
   const [albumName, setAlbumName] = useState('');
   const [albumDescription, setAlbumDescription] = useState('');
+  const [albumMode, setAlbumMode] = useState<AlbumCreationMode>(
+    selectedPhotoIds.length ? 'selected' : 'best',
+  );
+  useEffect(() => {
+    if (sheet === 'createAlbum') {
+      setAlbumMode(selectedPhotoIds.length ? 'selected' : 'best');
+    }
+  }, [sheet, selectedPhotoIds.length]);
   const [submitting, setSubmitting] = useState(false);
   const [selectedGalleryPhoto, setSelectedGalleryPhoto] = useState<ApiPhoto | null>(null);
   const [personName, setPersonName] = useState('');
@@ -2222,7 +2349,7 @@ function AppSheet({
         </View>
         {personPhotos.length ? (
           <View style={styles.personPhotoGrid}>
-            {personPhotos.slice(0, 6).map((photo) => (
+            {personPhotos.map((photo) => (
               <Pressable
                 key={photo.id}
                 accessibilityRole="button"
@@ -2560,16 +2687,93 @@ function AppSheet({
   if (sheet === 'createAlbum') {
     title = 'Create an album';
     subtitle = selectedPhotoIds.length
-      ? `Create a collection from ${selectedPhotoIds.length} selected photos.`
-      : 'Create an album from all current photos, or use multi-select on Home first.';
+      ? `${selectedPhotoIds.length} selected photos are ready for a collection.`
+      : 'Let QuackSort pick the strongest photos, or keep the complete library together.';
     content = (
       <View>
         <View style={styles.albumPreview}>
           <PhotoMosaic compact />
           <View style={styles.albumPreviewBadge}>
             <Images size={14} color={colors.white} />
-            <Text style={styles.albumPreviewBadgeText}>Choose photos next</Text>
+            <Text style={styles.albumPreviewBadgeText}>
+              {albumMode === 'best'
+                ? 'Automatic quality selection'
+                : albumMode === 'favorites'
+                  ? 'Your favorites'
+                  : albumMode === 'selected'
+                    ? `${selectedPhotoIds.length} selected`
+                    : 'All photos'}
+            </Text>
           </View>
+        </View>
+        <View style={styles.albumModeList}>
+          {([
+            {
+              mode: 'best',
+              title: 'Best moments',
+              text: 'Use mobile face, exposure, and clarity scores to choose the strongest photos.',
+            },
+            {
+              mode: 'favorites',
+              title: 'Favorites',
+              text: 'Collect every photo you have hearted.',
+            },
+            {
+              mode: 'selected',
+              title: 'Selected photos',
+              text: selectedPhotoIds.length
+                ? `${selectedPhotoIds.length} photos selected on Home.`
+                : 'Select photos on Home to use this option.',
+            },
+            {
+              mode: 'all',
+              title: 'All photos',
+              text: 'Create a complete collection without filtering.',
+            },
+          ] as const).map((option) => (
+            <Pressable
+              key={option.mode}
+              accessibilityRole="button"
+              accessibilityState={{ selected: albumMode === option.mode }}
+              disabled={option.mode === 'selected' && selectedPhotoIds.length === 0}
+              onPress={() => {
+                setAlbumMode(option.mode);
+                if (!albumName.trim()) {
+                  setAlbumName(
+                    option.mode === 'best'
+                      ? 'Best moments'
+                      : option.mode === 'favorites'
+                        ? 'Favorites'
+                        : option.mode === 'all'
+                          ? 'All photos'
+                          : 'Selected moments',
+                  );
+                }
+              }}
+              style={[
+                styles.albumModeRow,
+                albumMode === option.mode && styles.albumModeRowActive,
+                option.mode === 'selected' &&
+                  selectedPhotoIds.length === 0 &&
+                  styles.disabled,
+              ]}
+            >
+              <View style={{ flex: 1 }}>
+                <Text style={styles.optionTitle}>{option.title}</Text>
+                <Text style={styles.optionSubtitle}>{option.text}</Text>
+              </View>
+              <View
+                style={[
+                  styles.albumModeCheck,
+                  albumMode === option.mode && styles.albumModeCheckActive,
+                ]}
+              >
+                {albumMode === option.mode ? (
+                  <Check size={12} color={colors.white} />
+                ) : null}
+              </View>
+            </Pressable>
+          ))}
         </View>
         <Field
           label="Album name"
@@ -2590,7 +2794,7 @@ function AppSheet({
             if (!albumName.trim()) return;
             setSubmitting(true);
             try {
-              await onCreateAlbum(albumName, albumDescription);
+              await onCreateAlbum(albumName, albumDescription, albumMode);
               setAlbumName('');
               setAlbumDescription('');
             } finally {
@@ -3230,7 +3434,11 @@ function QuackSortApp() {
             Object.values(sortState.facesByPhoto)
               .flat()
               .filter((face) => face.cluster === clusterId)
-              .sort((left, right) => (right.score || 0) - (left.score || 0))
+              .sort(
+                (left, right) =>
+                  (right.area ?? 0) - (left.area ?? 0) ||
+                  (right.score || 0) - (left.score || 0),
+              )
               .find((face) => face.thumbnailUri)?.thumbnailUri,
         };
       }),
@@ -3827,12 +4035,43 @@ function QuackSortApp() {
   );
 
   const handleCreateAlbum = useCallback(
-    async (name: string, description: string) => {
-      if (!serverOnline || !backendEvent) {
-        const photoIds = selectedPhotoIds.length
+    async (name: string, description: string, mode: AlbumCreationMode) => {
+      const rankedPhotos = [...visiblePhotos].sort(
+        (left, right) =>
+          (right.raw_quality.total_score || 0) -
+          (left.raw_quality.total_score || 0),
+      );
+      const candidateIds =
+        mode === 'selected'
           ? selectedPhotoIds
-          : visiblePhotos.map((photo) => photo.id);
-        const albumPhotos = visiblePhotos.filter((photo) => photoIds.includes(photo.id));
+          : mode === 'favorites'
+            ? favoritePhotoIds
+            : mode === 'best'
+              ? rankedPhotos
+                  .filter(
+                    (photo) =>
+                      (photo.raw_quality.total_score || 0) >= 0.55,
+                  )
+                  .slice(0, 50)
+                  .map((photo) => photo.id)
+              : rankedPhotos.map((photo) => photo.id);
+      const bestFallback = rankedPhotos.slice(0, 24).map((photo) => photo.id);
+      const photoIds =
+        mode === 'best' && candidateIds.length === 0
+          ? bestFallback
+          : candidateIds;
+      if (!photoIds.length) {
+        showSuccess(
+          mode === 'favorites'
+            ? 'Favorite a few photos before creating this album'
+            : 'There are no photos available for this album',
+        );
+        return;
+      }
+      if (!serverOnline || !backendEvent || mode !== 'best') {
+        const albumPhotos = photoIds
+          .map((id) => visiblePhotos.find((photo) => photo.id === id))
+          .filter((photo): photo is ApiPhoto => Boolean(photo));
         const album: ApiAlbum = {
           id: `local-album-${Date.now()}`,
           name,
@@ -3850,7 +4089,11 @@ function QuackSortApp() {
         };
         setLocalAlbums((current) => [album, ...current]);
         setSelectedPhotoIds([]);
-        showSuccess('Album saved on this device');
+        showSuccess(
+          `Album created with ${albumPhotos.length} ${
+            mode === 'best' ? 'best-ranked' : ''
+          } photo${albumPhotos.length === 1 ? '' : 's'}`.replace('  ', ' '),
+        );
         return;
       }
       await createBackendAlbum(backendEvent.id, {
@@ -3861,7 +4104,15 @@ function QuackSortApp() {
       await refreshBackend();
       showSuccess('Album created from quality-ranked photos');
     },
-    [backendEvent, refreshBackend, selectedPhotoIds, serverOnline, showSuccess, visiblePhotos],
+    [
+      backendEvent,
+      favoritePhotoIds,
+      refreshBackend,
+      selectedPhotoIds,
+      serverOnline,
+      showSuccess,
+      visiblePhotos,
+    ],
   );
 
   const handleJoinEvent = useCallback(
@@ -5571,6 +5822,72 @@ const styles = StyleSheet.create({
     fontSize: 11,
     marginTop: 2,
   },
+  updateHero: {
+    alignItems: 'center',
+    paddingVertical: 4,
+  },
+  updateChannelBadge: {
+    backgroundColor: colors.tealSoft,
+    borderRadius: 999,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    marginBottom: 10,
+  },
+  updateBetaBadge: {
+    backgroundColor: '#FFF1BC',
+  },
+  updateChannelBadgeText: {
+    color: colors.tealDark,
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 0.6,
+  },
+  updateVersion: {
+    color: colors.ink,
+    fontSize: 28,
+    fontWeight: '900',
+  },
+  updateCurrentVersion: {
+    color: colors.muted,
+    fontSize: 12,
+    marginTop: 4,
+  },
+  updateNotesCard: {
+    backgroundColor: colors.white,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: colors.line,
+    padding: 15,
+  },
+  updateNotes: {
+    color: colors.ink,
+    fontSize: 13,
+    lineHeight: 20,
+  },
+  updateNotice: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    marginTop: 12,
+    padding: 13,
+    borderRadius: 16,
+    backgroundColor: colors.tealSoft,
+  },
+  updateNoticeText: {
+    flex: 1,
+    color: colors.tealDark,
+    fontSize: 12,
+    lineHeight: 18,
+  },
+  updateDisclaimer: {
+    color: colors.muted,
+    fontSize: 11,
+    lineHeight: 17,
+    marginTop: 10,
+  },
+  updateDownload: {
+    marginVertical: 14,
+  },
   syncCard: {
     borderRadius: 24,
     marginTop: 22,
@@ -5985,6 +6302,42 @@ const styles = StyleSheet.create({
     color: colors.white,
     fontSize: 10,
     fontWeight: '800',
+  },
+  albumModeList: {
+    gap: 8,
+    marginBottom: 14,
+  },
+  albumModeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 13,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.white,
+  },
+  albumModeRowActive: {
+    borderColor: colors.teal,
+    backgroundColor: colors.tealSoft,
+  },
+  albumModeCheck: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 1,
+    borderColor: colors.line,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  albumModeCheckActive: {
+    borderColor: colors.teal,
+    backgroundColor: colors.teal,
+  },
+  optionSubtitle: {
+    color: colors.muted,
+    fontSize: 11,
+    lineHeight: 16,
+    marginTop: 3,
   },
   galleryGrid: {
     flexDirection: 'row',

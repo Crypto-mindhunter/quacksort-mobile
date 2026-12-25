@@ -9,6 +9,7 @@ export type StoredFace = {
   cluster: number;
   thumbnailUri?: string;
   score?: number;
+  area?: number;
 };
 
 export type LocalSortState = {

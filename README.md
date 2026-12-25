@@ -11,7 +11,7 @@ synchronization and as a reference implementation of the notebook pipeline.
 
 ## Current release
 
-- Application version: `1.0.29`
+- Application version: `1.0.30`
 - Android application ID: `com.quacksort.mobile`
 - Target test device: Pixel-class Android phones
 - Demo APK architecture: `arm64-v8a`
@@ -129,6 +129,9 @@ Initial installs contain no seeded photos, people, or albums.
 - Retries failed APK downloads and offers a browser fallback
 - Opens a structured GitHub bug-report form from **More > Report a bug**, with
   version, channel, and Android diagnostics prefilled
+- Shows updates in a native-feeling bottom sheet with Lab/Stable identity,
+  installed and available build numbers, beta warnings, license/privacy notes,
+  cumulative changes since the last stable release, and download progress
 
 Android intentionally requires the user to approve the final APK installation
 or update prompt. A sideloaded application cannot silently install itself.
@@ -177,14 +180,27 @@ The mobile pipeline in `src/sortingEngine.ts` performs:
 9. Cluster recurring embeddings and retain stable centroids.
 10. Persist completed faces, person assignments, confidence, and quality data.
 
-The pipeline uses `2d106det.onnx` as part of the downloaded model pack even
-though the current mobile clustering path uses the detector's five recognition
-landmarks.
+The official archive includes `2d106det.onnx`, but the notebook-derived pipeline
+does not use the 106-point output for clustering or thumbnails. Thumbnails are
+selected from detector boxes, not 106 landmarks. QuackSort therefore does not
+copy that unused model into persistent app storage.
 
 Clustering reuses a single pair-similarity pass and mergeable photo sets instead
 of repeatedly recomputing cosine distances and rebuilding component metadata.
 This matters for large imports because face clustering otherwise grows
 quadratically with the number of detected faces.
+
+Face thumbnails now follow the notebook crop:
+
+1. Use the largest detected face side.
+2. Expand it by 1.5x.
+3. Build an exact square centered on the face.
+4. Replicate edge pixels when the crop leaves the image.
+5. Resize to 112 x 112 JPEG at 82% quality.
+6. Choose the largest-area face as each person's avatar, matching the backend.
+
+The crop is produced directly from the already-decoded 640 px working image in
+memory, avoiding a second full-size decode and temporary crop file.
 
 ### Model identity and integrity
 

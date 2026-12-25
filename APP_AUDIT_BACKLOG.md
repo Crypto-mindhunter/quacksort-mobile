@@ -9,7 +9,7 @@
 
 ## Audit baseline
 
-- Current baseline: `v1.0.29`
+- Current baseline: `v1.0.30`
 - TypeScript and Expo Android prebuild pass.
 - Demo photos, people, and albums are removed from initial app state.
 - Native ONNX Runtime starts lazily and is linked for Android.
@@ -58,6 +58,16 @@ Completed:
   data is uploaded automatically.
 - Fixed Lab update detection so releases with the same semantic version compare
   the `lab-v…-b…` workflow build number instead of reporting “up to date.”
+- Replaced legacy alert-based update prompts with a polished in-app bottom
+  sheet showing channel, installed/available build, publication date,
+  beta/disclaimer notices, cumulative changes since stable, model license,
+  download progress, checksum status, and release link.
+- Matched notebook thumbnail behavior: 1.5x square crop, edge replication,
+  112 x 112 JPEG, and largest-area face selected as the person avatar.
+- Removed the unused 106-point model from persistent mobile storage; recognition
+  and thumbnails do not depend on that output.
+- Added explicit album creation modes and automatic best-photo selection.
+- Removed the six-photo person-gallery cap.
 
 Deferred until a dedicated compatibility cycle:
 
