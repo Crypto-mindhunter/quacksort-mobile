@@ -27,7 +27,7 @@
 | Notebook member-evidence enrollment matching | Implemented on-device |
 | Ambiguous identity review queue | Implemented; sorting continues without blocking |
 | Identity correction/alias sync | Implemented without uploading photos or embeddings |
-| CLIP semantic search | Planned; notebook has it disabled |
+| OpenCLIP/MobileCLIP semantic search | Implemented as optional on-device MobileCLIP-S0 prompt albums |
 | Curated avatar overrides | Implemented for profiles and people |
 | Experimental correction persistence UI | Implemented with person rename/delete/merge/split |
 

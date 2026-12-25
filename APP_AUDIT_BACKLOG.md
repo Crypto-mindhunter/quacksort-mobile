@@ -9,7 +9,7 @@
 
 ## Audit baseline
 
-- Current baseline: `v1.0.31`
+- Current baseline: `v1.0.32`
 - TypeScript and Expo Android prebuild pass.
 - Demo photos, people, and albums are removed from initial app state.
 - Native ONNX Runtime starts lazily and is linked for Android.
@@ -68,6 +68,10 @@ Completed:
   pose, eye openness/EAR, sharpness, centroid cohesion, confidence, size, and
   border clearance. Eligible eye/pose candidates are preferred, with largest
   area retained as the final tie-break/fallback.
+- Added optional MobileCLIP-S0 semantic album creation. Image and custom text
+  prompts produce 512-D normalized embeddings locally; CLIP never participates
+  in face identity decisions. Model files and tokenizer are downloaded only
+  after the user selects the semantic album mode.
 - Added explicit album creation modes and automatic best-photo selection.
 - Removed the six-photo person-gallery cap.
 

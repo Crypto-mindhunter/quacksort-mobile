@@ -11,7 +11,7 @@ synchronization and as a reference implementation of the notebook pipeline.
 
 ## Current release
 
-- Application version: `1.0.31`
+- Application version: `1.0.32`
 - Android application ID: `com.quacksort.mobile`
 - Target test device: Pixel-class Android phones
 - Demo APK architecture: `arm64-v8a`
@@ -106,6 +106,11 @@ Initial installs contain no seeded photos, people, or albums.
 - Rename people and override avatars
 - Delete, merge, and split person groups
 - Create, rename, and delete albums
+- Optional prompt-created albums using MobileCLIP-S0 semantic image/text
+  embeddings
+- MobileCLIP-S0 downloads directly from a pinned model source only when the
+  semantic album feature is used
+- CLIP is used for scene/activity/album retrieval only, never for face identity
 - Edit album membership and covers
 - Person/album counts and cover repair
 - Confidence values calculated from embedding cohesion

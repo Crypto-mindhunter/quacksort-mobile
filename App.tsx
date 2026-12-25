@@ -145,9 +145,21 @@ import type {
   IdentitySuggestion,
 } from './src/identityTypes';
 import { matchEnrollments } from './src/identityMatching';
+import {
+  downloadSemanticResources,
+  findPhotosForPrompt,
+  indexPhotosForSemanticAlbums,
+  semanticModelSizeMb,
+  semanticResourcesReady,
+} from './src/semanticEngine';
 
 type Screen = 'home' | 'sort' | 'people' | 'albums' | 'more';
-type AlbumCreationMode = 'selected' | 'best' | 'favorites' | 'all';
+type AlbumCreationMode =
+  | 'selected'
+  | 'best'
+  | 'favorites'
+  | 'all'
+  | 'semantic';
 type Sheet =
   | 'events'
   | 'createEvent'
@@ -2108,6 +2120,8 @@ function AppSheet({
     name: string,
     description: string,
     mode: AlbumCreationMode,
+    semanticPrompt: string,
+    onProgress: (percent: number, phase: string) => void,
   ) => Promise<void>;
   onJoinEvent: (eventCode: string) => Promise<void>;
   personPhotos: ApiPhoto[];
@@ -2142,6 +2156,10 @@ function AppSheet({
   const [eventCode, setEventCode] = useState('');
   const [albumName, setAlbumName] = useState('');
   const [albumDescription, setAlbumDescription] = useState('');
+  const [albumPrompt, setAlbumPrompt] = useState('');
+  const [albumProgress, setAlbumProgress] = useState<number | null>(null);
+  const [albumProgressPhase, setAlbumProgressPhase] = useState('');
+  const [albumError, setAlbumError] = useState('');
   const [albumMode, setAlbumMode] = useState<AlbumCreationMode>(
     selectedPhotoIds.length ? 'selected' : 'best',
   );
@@ -2699,6 +2717,8 @@ function AppSheet({
             <Text style={styles.albumPreviewBadgeText}>
               {albumMode === 'best'
                 ? 'Automatic quality selection'
+                : albumMode === 'semantic'
+                  ? 'Search by scene or activity'
                 : albumMode === 'favorites'
                   ? 'Your favorites'
                   : albumMode === 'selected'
@@ -2713,6 +2733,11 @@ function AppSheet({
               mode: 'best',
               title: 'Best moments',
               text: 'Use mobile face, exposure, and clarity scores to choose the strongest photos.',
+            },
+            {
+              mode: 'semantic',
+              title: 'Describe an album',
+              text: 'For example “beach sunset,” “wedding ceremony,” or “friends dancing.”',
             },
             {
               mode: 'favorites',
@@ -2747,7 +2772,9 @@ function AppSheet({
                         ? 'Favorites'
                         : option.mode === 'all'
                           ? 'All photos'
-                          : 'Selected moments',
+                          : option.mode === 'semantic'
+                            ? 'Semantic collection'
+                            : 'Selected moments',
                   );
                 }
               }}
@@ -2776,6 +2803,38 @@ function AppSheet({
             </Pressable>
           ))}
         </View>
+        {albumMode === 'semantic' ? (
+          <>
+            <Field
+              label="Describe what belongs in this album"
+              placeholder="e.g. friends dancing at a wedding"
+              value={albumPrompt}
+              onChangeText={setAlbumPrompt}
+            />
+            <Text style={styles.albumSemanticNote}>
+              {semanticResourcesReady()
+                ? 'Semantic models are ready on this device.'
+                : `Optional MobileCLIP research models need a one-time ${semanticModelSizeMb()} MB download.`}
+              {' '}Photo embeddings and prompts stay on this device.
+            </Text>
+            {albumProgress !== null ? (
+              <View style={styles.updateDownload}>
+                <View style={styles.progressHeader}>
+                  <Text style={styles.progressPhase}>{albumProgressPhase}</Text>
+                  <Text style={styles.progressPercent}>{albumProgress}%</Text>
+                </View>
+                <View style={styles.progressTrack}>
+                  <View
+                    style={[
+                      styles.progressFill,
+                      { width: `${albumProgress}%` },
+                    ]}
+                  />
+                </View>
+              </View>
+            ) : null}
+          </>
+        ) : null}
         <Field
           label="Album name"
           placeholder="e.g. Favorite moments"
@@ -2793,11 +2852,30 @@ function AppSheet({
           icon={FolderHeart}
           onPress={async () => {
             if (!albumName.trim()) return;
+            if (albumMode === 'semantic' && !albumPrompt.trim()) return;
+            setAlbumError('');
             setSubmitting(true);
             try {
-              await onCreateAlbum(albumName, albumDescription, albumMode);
+              await onCreateAlbum(
+                albumName,
+                albumDescription,
+                albumMode,
+                albumPrompt,
+                (percent, phase) => {
+                  setAlbumProgress(percent);
+                  setAlbumProgressPhase(phase);
+                },
+              );
               setAlbumName('');
               setAlbumDescription('');
+              setAlbumPrompt('');
+              setAlbumProgress(null);
+            } catch (error) {
+              setAlbumError(
+                error instanceof Error
+                  ? error.message
+                  : 'Could not create this album.',
+              );
             } finally {
               setSubmitting(false);
             }
@@ -2805,8 +2883,13 @@ function AppSheet({
           }}
           disabled={submitting}
         >
-          {submitting ? 'Creating…' : 'Create album'}
+          {submitting
+            ? 'Building album…'
+            : albumMode === 'semantic' && !semanticResourcesReady()
+              ? 'Download model and create'
+              : 'Create album'}
         </Button>
+        {albumError ? <Text style={styles.inlineError}>{albumError}</Text> : null}
       </View>
     );
   }
@@ -4028,14 +4111,61 @@ function QuackSortApp() {
   );
 
   const handleCreateAlbum = useCallback(
-    async (name: string, description: string, mode: AlbumCreationMode) => {
-      const rankedPhotos = [...visiblePhotos].sort(
+    async (
+      name: string,
+      description: string,
+      mode: AlbumCreationMode,
+      semanticPrompt: string,
+      onProgress: (percent: number, phase: string) => void,
+    ) => {
+      let semanticPhotos = visiblePhotos;
+      if (mode === 'semantic') {
+        if (!semanticResourcesReady()) {
+          await downloadSemanticResources(onProgress);
+        }
+        onProgress(0, 'Indexing photos for semantic search');
+        const semanticById = await indexPhotosForSemanticAlbums(
+          visiblePhotos,
+          (completed, total) => {
+            onProgress(
+              Math.round(55 + (completed / Math.max(1, total)) * 35),
+              `Indexing photo ${completed}/${total}`,
+            );
+          },
+        );
+        if (semanticById.size) {
+          semanticPhotos = visiblePhotos.map((photo) =>
+            semanticById.has(photo.id)
+              ? { ...photo, semantic_embedding: semanticById.get(photo.id) }
+              : photo,
+          );
+          setDevicePhotos(
+            semanticPhotos.filter((photo) => photo.id.startsWith('device-')),
+          );
+        }
+        onProgress(92, `Finding “${semanticPrompt}”`);
+        const matched = await findPhotosForPrompt(
+          semanticPhotos,
+          semanticPrompt,
+        );
+        semanticPhotos = matched;
+        if (!matched.length) {
+          throw new Error(
+            'No photos matched this description closely enough. Try a shorter or broader prompt.',
+          );
+        }
+      }
+      const rankedPhotos = [
+        ...(mode === 'semantic' ? semanticPhotos : visiblePhotos),
+      ].sort(
         (left, right) =>
           (right.raw_quality.total_score || 0) -
           (left.raw_quality.total_score || 0),
       );
       const candidateIds =
-        mode === 'selected'
+        mode === 'semantic'
+          ? rankedPhotos.map((photo) => photo.id)
+          : mode === 'selected'
           ? selectedPhotoIds
           : mode === 'favorites'
             ? favoritePhotoIds
@@ -4063,7 +4193,11 @@ function QuackSortApp() {
       }
       if (!serverOnline || !backendEvent || mode !== 'best') {
         const albumPhotos = photoIds
-          .map((id) => visiblePhotos.find((photo) => photo.id === id))
+          .map((id) =>
+            (mode === 'semantic' ? semanticPhotos : visiblePhotos).find(
+              (photo) => photo.id === id,
+            ),
+          )
           .filter((photo): photo is ApiPhoto => Boolean(photo));
         const album: ApiAlbum = {
           id: `local-album-${Date.now()}`,
@@ -4084,9 +4218,14 @@ function QuackSortApp() {
         setSelectedPhotoIds([]);
         showSuccess(
           `Album created with ${albumPhotos.length} ${
-            mode === 'best' ? 'best-ranked' : ''
+            mode === 'best'
+              ? 'best-ranked'
+              : mode === 'semantic'
+                ? 'semantic-match'
+                : ''
           } photo${albumPhotos.length === 1 ? '' : 's'}`.replace('  ', ' '),
         );
+        onProgress(100, 'Album ready');
         return;
       }
       await createBackendAlbum(backendEvent.id, {
@@ -6325,6 +6464,12 @@ const styles = StyleSheet.create({
   albumModeCheckActive: {
     borderColor: colors.teal,
     backgroundColor: colors.teal,
+  },
+  albumSemanticNote: {
+    color: colors.muted,
+    fontSize: 11,
+    lineHeight: 17,
+    marginBottom: 12,
   },
   optionSubtitle: {
     color: colors.muted,

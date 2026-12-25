@@ -63,6 +63,7 @@ export type ApiPhoto = {
   thumbnail_url: string;
   source_url?: string;
   media_asset_id?: string;
+  semantic_embedding?: number[];
   raw_quality: {
     total_score?: number;
   };
