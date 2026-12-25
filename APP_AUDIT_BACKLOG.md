@@ -53,6 +53,13 @@ Acceptance:
 
 Status: desktop benchmark verified; Pixel timing/memory still pending
 
+Foreground/background resilience:
+
+- Per-photo progress and timeout protection implemented.
+- Successful chunks are checkpointed during long runs.
+- Android foreground service and persistent notification keep the process active while the app is switched away.
+- Complete OS-independent background execution remains unsupported on Android unless this service is allowed by the user.
+
 Latest desktop reference run:
 
 - 28/28 photos processed

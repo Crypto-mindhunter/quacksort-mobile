@@ -18,6 +18,7 @@ const MODEL_METADATA_NAMES = ['MODEL.LICENSE', 'manifest.json'] as const;
 const MODEL_DIRECTORY = new Directory(Paths.document, 'quacksort-models', 'buffalo_l');
 const MODEL_STATUS_FILE = new File(MODEL_DIRECTORY, 'ready.json');
 const MODEL_VERSION = 'buffalo_l@model-zoo-2026-09-03+notebook-baseline-v6';
+const PHOTO_TIMEOUT_MS = 45_000;
 
 type RawImage = {
   rgba: Uint8Array;
@@ -508,6 +509,7 @@ export async function sortPhotosOnDevice(
   photos: ApiPhoto[],
   previousState: LocalSortState,
   onProgress: (percent: number, message: string) => void,
+  onCheckpoint?: (photos: ApiPhoto[], sortState: LocalSortState) => void,
 ): Promise<{ photos: ApiPhoto[]; sortState: LocalSortState }> {
   if (!sortingResourcesReady()) throw new Error('Download the sorting model first.');
   const needsFreshEmbeddings = previousState.modelVersion !== MODEL_VERSION;
@@ -524,10 +526,40 @@ export async function sortPhotosOnDevice(
   const observations: FaceObservation[] = [];
   const results = new Map<string, ApiPhoto>();
   let completed = 0;
+  const yieldToUI = () =>
+    new Promise<void>((resolve) => setTimeout(resolve, 0));
+  const retainedFaces =
+    previousState.modelVersion === MODEL_VERSION
+      ? Object.fromEntries(
+          Object.entries(previousState.facesByPhoto).filter(([photoId]) =>
+            photos.some(
+              (photo) =>
+                photo.id === photoId &&
+                photo.status === 'done' &&
+                photo.id.startsWith('device-'),
+            ),
+          ),
+        )
+      : {};
+  let incrementalClusterId =
+    previousState.modelVersion === MODEL_VERSION ? previousState.nextClusterId : 0;
+
   for (const photo of pending) {
     try {
-      onProgress(Math.round((completed / pending.length) * 80), `Inspecting ${photo.original_name}`);
-      const decoded = await decodeImage(photo.source_url || photo.thumbnail_url, 640);
+      const baseProgress = (completed / pending.length) * 80;
+      onProgress(Math.floor(baseProgress), `Reading ${photo.original_name}`);
+      await yieldToUI();
+      const decoded = await Promise.race([
+        decodeImage(photo.source_url || photo.thumbnail_url, 640),
+        new Promise<never>((_, reject) =>
+          setTimeout(
+            () => reject(new Error('Photo decoding timed out')),
+            PHOTO_TIMEOUT_MS,
+          ),
+        ),
+      ]);
+      onProgress(Math.floor(baseProgress + 80 / pending.length * 0.2), `Detecting faces in ${photo.original_name}`);
+      await yieldToUI();
       const detectorImage: RawImage = {
         rgba: new Uint8Array(640 * 640 * 4),
         width: 640,
@@ -540,11 +572,32 @@ export async function sortPhotosOnDevice(
           y * detectorImage.width * 4,
         );
       }
-      const detection = await detectFaces(detectorImage, detector);
+      const detection = await Promise.race([
+        detectFaces(detectorImage, detector),
+        new Promise<never>((_, reject) =>
+          setTimeout(
+            () => reject(new Error('Face detection timed out')),
+            PHOTO_TIMEOUT_MS,
+          ),
+        ),
+      ]);
       const photoObservations: FaceObservation[] = [];
       for (const [faceIndex, face] of detection.faces.entries()) {
+        onProgress(
+          Math.floor(baseProgress + 80 / pending.length * (0.25 + (faceIndex / Math.max(1, detection.faces.length)) * 0.65)),
+          `Matching face ${faceIndex + 1}/${detection.faces.length}`,
+        );
+        await yieldToUI();
         const landmarks = face.landmarks.map(([x, y]) => [x, y]);
-        const embedding = await recognizeFace(detectorImage, landmarks, recognition);
+        const embedding = await Promise.race([
+          recognizeFace(detectorImage, landmarks, recognition),
+          new Promise<never>((_, reject) =>
+            setTimeout(
+              () => reject(new Error('Face matching timed out')),
+              PHOTO_TIMEOUT_MS,
+            ),
+          ),
+        ]);
         photoObservations.push({
           photoId: photo.id,
           embedding,
@@ -568,31 +621,35 @@ export async function sortPhotosOnDevice(
         face_count: photoObservations.length,
         raw_quality: { ...photo.raw_quality, total_score: qualityScore(decoded.image, detection.faces) },
       });
+      retainedFaces[photo.id] = photoObservations.map((item) => ({
+        embedding: item.embedding,
+        cluster: item.cluster,
+        thumbnailUri: item.thumbnailUri,
+        score: item.score,
+      }));
     } catch (error) {
       results.set(photo.id, { ...photo, status: 'failed' });
       console.error(`Could not analyze ${photo.original_name}`, error);
     }
     completed += 1;
-    onProgress(Math.round((completed / pending.length) * 80), 'Faces analyzed');
+    onProgress(Math.round((completed / pending.length) * 80), `${completed}/${pending.length} photos analyzed`);
+    if (onCheckpoint && completed % 3 === 0) {
+      const checkpointPhotos = photos.map((photo) => results.get(photo.id) || photo);
+      onCheckpoint(checkpointPhotos, {
+        ...previousState,
+        modelVersion: MODEL_VERSION,
+        facesByPhoto: retainedFaces,
+        centroids: recalculateLocalCentroids(retainedFaces),
+        nextClusterId: incrementalClusterId,
+      });
+    }
+    await yieldToUI();
   }
   const nextClusterId = assignStableClusters(
     observations,
     previousState.modelVersion === MODEL_VERSION ? previousState.centroids : {},
     previousState.modelVersion === MODEL_VERSION ? previousState.nextClusterId : 0,
   );
-  const retainedFaces =
-    previousState.modelVersion === MODEL_VERSION
-      ? Object.fromEntries(
-          Object.entries(previousState.facesByPhoto).filter(([photoId]) =>
-            photos.some(
-              (photo) =>
-                photo.id === photoId &&
-                photo.status === 'done' &&
-                photo.id.startsWith('device-'),
-            ),
-          ),
-        )
-      : {};
   for (const photoId of results.keys()) {
     if (results.get(photoId)?.status === 'failed') continue;
     const photoObservations = observations.filter((item) => item.photoId === photoId);

@@ -1,5 +1,15 @@
 module.exports = {
   dependencies: {
+    'quacksort-sort-service': {
+      root: './modules/quacksort-sort-service',
+      platforms: {
+        android: {
+          sourceDir: './android',
+          packageImportPath: 'import com.quacksort.sortservice.SortServicePackage;',
+          packageInstance: 'new SortServicePackage()',
+        },
+      },
+    },
     'quacksort-file-hash': {
       root: './modules/quacksort-file-hash',
       platforms: {

@@ -1,0 +1,9 @@
+{
+  "name": "quacksort-sort-service",
+  "version": "1.0.0",
+  "main": "index.js",
+  "private": true,
+  "peerDependencies": {
+    "react-native": "*"
+  }
+}

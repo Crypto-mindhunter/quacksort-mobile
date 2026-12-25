@@ -2,6 +2,8 @@ import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
+import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
+import { startSortingService, stopSortingService } from 'quacksort-sort-service';
 import * as MediaLibrary from 'expo-media-library/legacy';
 import * as SystemUI from 'expo-system-ui';
 import {
@@ -52,6 +54,7 @@ import {
   KeyboardAvoidingView,
   Linking,
   Modal,
+  PermissionsAndroid,
   Platform,
   Pressable,
   ScrollView,
@@ -724,6 +727,7 @@ function SortScreen({
   const [activeJob, setActiveJob] = useState<SortJob | null>(null);
   const [importedPhotos, setImportedPhotos] = useState(0);
   const [error, setError] = useState('');
+  const [localStatus, setLocalStatus] = useState('');
   const [resourcesReady, setResourcesReady] = useState(false);
   const [downloadingResources, setDownloadingResources] = useState(false);
 
@@ -768,6 +772,7 @@ function SortScreen({
 
   const phase =
     activeJob?.message ||
+    localStatus ||
     (progress === 0
       ? 'Ready when you are'
       : progress < 28
@@ -851,12 +856,30 @@ function SortScreen({
       setRunning(true);
       setProgress(0);
       try {
-        const result = await sortPhotosOnDevice(backendPhotos || [], localSortState, (percent) => {
-          setProgress(percent);
-        });
+        if (Platform.OS !== 'web') {
+          await activateKeepAwakeAsync('quacksort-local-sort');
+          if (Platform.OS === 'android' && Platform.Version >= 33) {
+            await PermissionsAndroid.request(
+              PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS,
+            );
+          }
+          await startSortingService();
+        }
+        const result = await sortPhotosOnDevice(
+          backendPhotos || [],
+          localSortState,
+          (percent, message) => {
+            setProgress(percent);
+            setLocalStatus(message);
+          },
+          (photos, state) => {
+            onLocalPhotosSorted(photos, state);
+          },
+        );
         onLocalPhotosSorted(result.photos, result.sortState);
         setProgress(100);
         setError('');
+        setLocalStatus('');
         onNotify('On-device face sorting complete');
         if (Platform.OS !== 'web') {
           void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -864,6 +887,10 @@ function SortScreen({
       } catch (sortError) {
         setError(sortError instanceof Error ? sortError.message : 'Local sorting failed.');
       } finally {
+        if (Platform.OS !== 'web') {
+          await stopSortingService();
+          await deactivateKeepAwake('quacksort-local-sort');
+        }
         setRunning(false);
       }
       return;
@@ -931,7 +958,8 @@ function SortScreen({
         <Text style={styles.sortHeroTitle}>Your memories stay yours.</Text>
         <Text style={styles.sortHeroText}>
           Photos, models, embeddings, and people data stay on this device. Sorting resumes offline
-          after the one-time model download.
+          after the one-time model download. Keep the app open; the Android notification keeps the
+          foreground sort alive while you switch screens.
         </Text>
       </LinearGradient>
 
