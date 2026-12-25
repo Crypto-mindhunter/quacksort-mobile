@@ -3,6 +3,7 @@ import { getContentUriAsync } from 'expo-file-system/legacy';
 import * as IntentLauncher from 'expo-intent-launcher';
 import { Linking, Platform } from 'react-native';
 import { sha256File } from 'quacksort-file-hash';
+import { compareBuilds, compareVersions } from './updateVersion';
 
 const RELEASES_ENDPOINT =
   'https://api.github.com/repos/Crypto-mindhunter/quacksort-mobile/releases?per_page=100';
@@ -43,24 +44,8 @@ export type AppUpdate = {
   publishedAt: string | null;
 };
 
-function versionParts(version: string): number[] {
-  return version
-    .replace(/^v/, '')
-    .split('.')
-    .map((part) => Number.parseInt(part, 10) || 0);
-}
-
 export function isNewerVersion(currentVersion: string, latestVersion: string): boolean {
-  const current = versionParts(currentVersion);
-  const latest = versionParts(latestVersion);
-  const length = Math.max(current.length, latest.length);
-
-  for (let index = 0; index < length; index += 1) {
-    const currentPart = current[index] || 0;
-    const latestPart = latest[index] || 0;
-    if (latestPart !== currentPart) return latestPart > currentPart;
-  }
-  return false;
+  return compareVersions(latestVersion, currentVersion) > 0;
 }
 
 function parseRelease(release: GitHubRelease): {
@@ -103,12 +88,7 @@ export async function checkForAppUpdate(currentVersion: string): Promise<AppUpda
           parsed: { version: string; buildId: number };
         } => item.parsed !== null,
       )
-      .sort((left, right) => {
-        if (left.parsed.version !== right.parsed.version) {
-          return isNewerVersion(left.parsed.version, right.parsed.version) ? -1 : 1;
-        }
-        return right.parsed.buildId - left.parsed.buildId;
-      });
+      .sort((left, right) => compareBuilds(right.parsed, left.parsed));
     const latest = parsed[0];
     if (!latest) {
       return {
