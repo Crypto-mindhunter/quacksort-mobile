@@ -28,6 +28,7 @@
 | Ambiguous identity review queue | Implemented; sorting continues without blocking |
 | Identity correction/alias sync | Implemented without uploading photos or embeddings |
 | OpenCLIP/MobileCLIP semantic search | Implemented as optional on-device MobileCLIP-S0 prompt albums |
+| Local connection graph and group cards | Implemented under More from on-device co-occurrence |
 | Curated avatar overrides | Implemented for profiles and people |
 | Experimental correction persistence UI | Implemented with person rename/delete/merge/split |
 

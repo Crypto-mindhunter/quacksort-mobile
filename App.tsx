@@ -152,6 +152,10 @@ import {
   semanticModelSizeMb,
   semanticResourcesReady,
 } from './src/semanticEngine';
+import {
+  buildLocalConnections,
+  type ConnectionGraph,
+} from './src/connections';
 
 type Screen = 'home' | 'sort' | 'people' | 'albums' | 'more';
 type AlbumCreationMode =
@@ -167,6 +171,7 @@ type Sheet =
   | 'enroll'
   | 'person'
   | 'groups'
+  | 'connections'
   | 'gallery'
   | 'privacy'
   | 'notifications'
@@ -1647,7 +1652,7 @@ function MoreScreen({
       title: 'Connections',
       subtitle: 'See who appears together',
       icon: HeartHandshake,
-      action: () => openScreen('people'),
+      action: () => openSheet('connections'),
     },
     {
       title: 'Group cards',
@@ -2115,6 +2120,8 @@ function AppSheet({
   storageUsage,
   onClearTemporary,
   onClearAll,
+  connectionGraph,
+  onOpenConnection,
 }: {
   sheet: Sheet;
   person: Person | null;
@@ -2156,6 +2163,8 @@ function AppSheet({
   storageUsage: LocalStorageUsage;
   onClearTemporary: () => void;
   onClearAll: () => void;
+  connectionGraph: ConnectionGraph;
+  onOpenConnection: (photoIds: string[], title: string) => void;
 }) {
   const [eventName, setEventName] = useState('');
   const [eventDate, setEventDate] = useState('');
@@ -2520,26 +2529,113 @@ function AppSheet({
     subtitle = 'Collections of everyone found in the same frame.';
     content = (
       <View>
-        {availablePeople.length ? (
-          <View style={styles.groupCard}>
-            <PhotoMosaic compact />
-            <View style={styles.groupCardInfo}>
-              <Text style={styles.groupCardTitle}>Your sorted people</Text>
-              <Text style={styles.groupCardMeta}>{availablePeople.length} people found</Text>
+        {connectionGraph.groups.length ? (
+          connectionGraph.groups.map((group) => (
+            <Pressable
+              key={group.id}
+              accessibilityRole="button"
+              onPress={() =>
+                onOpenConnection(
+                  group.photoIds,
+                  group.people.map((item) => item.name).join(', '),
+                )
+              }
+              style={({ pressed }) => [
+                styles.groupCard,
+                pressed && styles.pressed,
+              ]}
+            >
               <View style={styles.groupAvatars}>
-                {availablePeople.slice(0, 5).map((groupPerson, index) => (
+                {group.people.slice(0, 5).map((groupPerson, index) => (
                   <View key={groupPerson.id} style={{ marginLeft: index ? -10 : 0 }}>
                     <Avatar person={groupPerson} size={34} />
                   </View>
                 ))}
               </View>
-            </View>
-          </View>
+              <View style={styles.groupCardInfo}>
+                <Text style={styles.groupCardTitle}>
+                  {group.people.map((item) => item.name).join(' + ')}
+                </Text>
+                <Text style={styles.groupCardMeta}>
+                  {group.photoCount} shared photo{group.photoCount === 1 ? '' : 's'}
+                </Text>
+              </View>
+              <ChevronRight size={18} color={colors.muted} />
+            </Pressable>
+          ))
         ) : (
           <View style={styles.emptyState}>
             <HeartHandshake size={28} color={colors.muted} />
             <Text style={styles.emptyTitle}>No groups yet</Text>
             <Text style={styles.emptyText}>Import and sort photos to discover groups.</Text>
+          </View>
+        )}
+      </View>
+    );
+  }
+
+  if (sheet === 'connections') {
+    title = 'Connections';
+    subtitle = `${connectionGraph.connectedPeople} people · ${connectionGraph.edges.length} relationships`;
+    content = (
+      <View>
+        {connectionGraph.edges.length ? (
+          connectionGraph.edges.map((edge) => (
+            <Pressable
+              key={edge.id}
+              accessibilityRole="button"
+              onPress={() =>
+                onOpenConnection(
+                  edge.photoIds,
+                  `${edge.from.name} + ${edge.to.name}`,
+                )
+              }
+              style={({ pressed }) => [
+                styles.connectionRow,
+                pressed && styles.pressed,
+              ]}
+            >
+              <View style={styles.connectionAvatars}>
+                <Avatar person={edge.from} size={42} />
+                <View style={{ marginLeft: -10 }}>
+                  <Avatar person={edge.to} size={42} />
+                </View>
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.optionTitle}>
+                  {edge.from.name} + {edge.to.name}
+                </Text>
+                <Text style={styles.optionSubtitle}>
+                  {edge.weight} shared photo{edge.weight === 1 ? '' : 's'}
+                  {edge.repeated ? ' · recurring connection' : ' · first seen together'}
+                </Text>
+                <View style={styles.connectionStrength}>
+                  <View
+                    style={[
+                      styles.connectionStrengthFill,
+                      {
+                        width: `${Math.max(
+                          12,
+                          (edge.weight /
+                            Math.max(1, connectionGraph.strongestWeight)) *
+                            100,
+                        )}%`,
+                      },
+                    ]}
+                  />
+                </View>
+              </View>
+              <ChevronRight size={18} color={colors.muted} />
+            </Pressable>
+          ))
+        ) : (
+          <View style={styles.emptyState}>
+            <HeartHandshake size={28} color={colors.muted} />
+            <Text style={styles.emptyTitle}>No connections yet</Text>
+            <Text style={styles.emptyText}>
+              Connections appear when two or more people are found in the same
+              photo.
+            </Text>
           </View>
         )}
       </View>
@@ -3210,6 +3306,10 @@ function QuackSortApp() {
         (person) => !person.id.startsWith('local-') || person.photos >= MIN_PERSON_PHOTOS,
       ),
     [backendPeople, localPeople],
+  );
+  const connectionGraph = useMemo(
+    () => buildLocalConnections(devicePhotos, localPeople),
+    [devicePhotos, localPeople],
   );
 
   useEffect(() => {
@@ -4350,6 +4450,17 @@ function QuackSortApp() {
     setSheet('gallery');
   }, [personPhotos, selectedPerson]);
 
+  const openConnectionGallery = useCallback(
+    (photoIds: string[], title: string) => {
+      setGalleryTitle(title);
+      setGalleryPhotos(
+        visiblePhotos.filter((photo) => photoIds.includes(photo.id)),
+      );
+      setSheet('gallery');
+    },
+    [visiblePhotos],
+  );
+
   return (
     <View style={styles.app}>
       <SafeAreaView style={styles.appFrame} edges={['top', 'left', 'right']}>
@@ -4509,6 +4620,8 @@ function QuackSortApp() {
         storageUsage={storageUsage}
         onClearTemporary={clearTemporaryStorage}
         onClearAll={clearAllImportedPhotos}
+        connectionGraph={connectionGraph}
+        onOpenConnection={openConnectionGallery}
       />
       {toast ? (
         <View style={[styles.toast, { top: insets.top + 12 }]}>
@@ -6394,6 +6507,30 @@ const styles = StyleSheet.create({
   groupAvatars: {
     flexDirection: 'row',
     marginTop: 11,
+  },
+  connectionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 13,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.line,
+  },
+  connectionAvatars: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  connectionStrength: {
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: colors.line,
+    marginTop: 7,
+    overflow: 'hidden',
+  },
+  connectionStrengthFill: {
+    height: '100%',
+    borderRadius: 2,
+    backgroundColor: colors.teal,
   },
   notificationList: {
     paddingHorizontal: 14,
