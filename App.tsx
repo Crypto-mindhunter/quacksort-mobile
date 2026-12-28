@@ -84,6 +84,7 @@ import { albumPalettes, personColors, type Person } from './src/data';
 import { PhotoMosaic } from './src/PhotoMosaic';
 import { colors } from './src/theme';
 import { SmartImage } from './src/ui/SmartImage';
+import { VirtualPhotoGrid } from './src/ui/VirtualPhotoGrid';
 import packageInfo from './package.json';
 import {
   APP_DISPLAY_NAME,
@@ -2386,38 +2387,22 @@ function AppSheet({
           </View>
         </View>
         {personPhotos.length ? (
-          <View style={styles.personPhotoGrid}>
-            {personPhotos.map((photo) => (
-              <Pressable
-                key={photo.id}
-                accessibilityRole="button"
-                accessibilityLabel={`Open ${photo.original_name}`}
-                onPress={() => {
-                  if (personCorrection === 'split') {
-                    setSplitSelection((current) =>
-                      current.includes(photo.id)
-                        ? current.filter((id) => id !== photo.id)
-                        : [...current, photo.id],
-                    );
-                  } else {
-                    onOpenPersonGallery();
-                  }
-                }}
-                style={({ pressed }) => [styles.personPhotoTile, pressed && styles.pressed]}
-              >
-                <SmartImage
-                  source={photo.local_thumbnail ?? { uri: absoluteApiUrl(photo.thumbnail_url) }}
-                  style={styles.personPhotoImage}
-                  resizeMode="cover"
-                />
-                {personCorrection === 'split' && splitSelection.includes(photo.id) ? (
-                  <View style={styles.photoSelection}>
-                    <Check size={14} color={colors.white} />
-                  </View>
-                ) : null}
-              </Pressable>
-            ))}
-          </View>
+          <VirtualPhotoGrid
+            photos={personPhotos}
+            compact
+            selectedIds={splitSelection}
+            onOpen={(photo) => {
+              if (personCorrection === 'split') {
+                setSplitSelection((current) =>
+                  current.includes(photo.id)
+                    ? current.filter((id) => id !== photo.id)
+                    : [...current, photo.id],
+                );
+              } else {
+                onOpenPersonGallery();
+              }
+            }}
+          />
         ) : (
           <View style={styles.personPhotosLoading}>
             <Images size={28} color={colors.muted} />
@@ -2832,29 +2817,10 @@ function AppSheet({
             ) : null}
           </View>
         ) : (
-          <View style={styles.galleryGrid}>
-            {galleryPhotos.map((photo) => (
-              <Pressable
-                key={photo.id}
-                accessibilityRole="button"
-                accessibilityLabel={`Open ${photo.original_name}`}
-                onPress={() => setSelectedGalleryPhoto(photo)}
-                style={({ pressed }) => [styles.galleryTile, pressed && styles.pressed]}
-              >
-                <SmartImage
-                  source={photo.local_thumbnail ?? { uri: absoluteApiUrl(photo.thumbnail_url) }}
-                  style={styles.galleryImage}
-                  resizeMode="cover"
-                />
-                <View style={styles.galleryScore}>
-                  <Sparkles size={11} color={colors.yellow} />
-                  <Text style={styles.galleryScoreText}>
-                    {Math.round((photo.raw_quality.total_score || 0) * 100)}
-                  </Text>
-                </View>
-              </Pressable>
-            ))}
-          </View>
+          <VirtualPhotoGrid
+            photos={galleryPhotos}
+            onOpen={setSelectedGalleryPhoto}
+          />
         )}
         {!galleryPhotos.length ? (
           <View style={styles.emptyState}>

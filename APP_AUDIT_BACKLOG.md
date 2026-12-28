@@ -9,7 +9,7 @@
 
 ## Audit baseline
 
-- Current baseline: `v1.0.35`
+- Current baseline: `v1.0.36`
 - TypeScript and Expo Android prebuild pass.
 - Demo photos, people, and albums are removed from initial app state.
 - Native ONNX Runtime starts lazily and is linked for Android.
@@ -88,6 +88,9 @@ Completed:
   with either “All selected” or “Any selected.”
 - Photo detail now uses an immersive Google Photos-style viewer with bottom
   actions instead of opening another animated content sheet.
+- Issue #2 video analysis found large person/album sheets rendering every image
+  at once. Replaced them with a virtualized two-column photo grid so only visible
+  rows decode, removing blank-thumbnail bursts and reducing peak memory.
 
 Deferred until a dedicated compatibility cycle:
 
