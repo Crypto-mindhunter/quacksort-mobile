@@ -10,6 +10,12 @@ body:
       value: |
         Do not include private photo names, faces, email addresses, access tokens, or personal information.
         GitHub will create a visible issue for the maintainer to investigate.
+
+        For screen recordings:
+        - Trim the clip to the shortest reproduction, ideally 5-30 seconds.
+        - Keep uploads small (target under 10 MB).
+        - Record at 720p when possible.
+        - If the upload still fails, host the video privately and paste a link below.
   - type: input
     id: app_version
     attributes:
@@ -83,7 +89,13 @@ body:
     id: logs
     attributes:
       label: Logs or screenshot
-      description: Remove private photo details before attaching anything.
+      description: Attach images, small videos, or logs. Large phone videos commonly fail; trim/compress them first.
+  - type: input
+    id: video_link
+    attributes:
+      label: Video link (optional)
+      description: Paste a private Google Drive, OneDrive, or other link for a recording that is too large to upload here.
+      placeholder: "https://..."
   - type: checkboxes
     id: privacy
     attributes:

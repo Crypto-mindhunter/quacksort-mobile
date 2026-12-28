@@ -522,6 +522,10 @@ The app never uploads logs, screenshots, gallery photos, face embeddings, or
 device identifiers automatically. The report form asks the user to remove
 private details before attaching evidence.
 
+GitHub can reject large phone recordings. Trim the video to 5-30 seconds and
+target under 10 MB, or provide a private Google Drive/OneDrive link in the
+**Video link** field.
+
 Pixel validation remains required for:
 
 - 1, 28, 100, and 1,000-photo libraries

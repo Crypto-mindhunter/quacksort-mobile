@@ -56,6 +56,8 @@ Completed:
 - Added **More > Report a bug** using a structured GitHub issue form. Version,
   Lab/Stable channel, and Android version are prefilled; no diagnostic or photo
   data is uploaded automatically.
+- Added explicit recording-size guidance and a video-link fallback to the bug
+  form because large phone videos can fail during GitHub upload.
 - Fixed Lab update detection so releases with the same semantic version compare
   the `lab-v…-b…` workflow build number instead of reporting “up to date.”
 - Replaced legacy alert-based update prompts with a polished in-app bottom
