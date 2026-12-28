@@ -596,3 +596,5 @@ See [APP_AUDIT_BACKLOG.md](./APP_AUDIT_BACKLOG.md) and
 [CAPABILITY_AUDIT.md](./CAPABILITY_AUDIT.md) for the tracked product audit.
 See [ISSUE_VIDEO_UI_AUDIT.md](./ISSUE_VIDEO_UI_AUDIT.md) for the ordered,
 video-derived UI issue matrix and Pixel verification workflow.
+The audit uses Google Photos as an interaction reference while retaining
+QuackSort's original colors, branding, privacy model, and visual identity.

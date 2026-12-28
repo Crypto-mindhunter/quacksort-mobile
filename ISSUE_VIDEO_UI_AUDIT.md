@@ -16,6 +16,34 @@ For each item:
 4. Mark `PASS`, `FAIL`, or `BLOCKED`.
 5. Move to the next item only after the current item passes.
 
+## Design reference
+
+Use **Google Photos interaction patterns as a structural reference**, not a
+visual clone.
+
+Keep QuackSort's original:
+
+- Teal, yellow, and sage color system
+- Duck brand and original app icon
+- Typography and rounded-card identity
+- Privacy-first/local-processing language
+
+Adopt Google Photos-style hierarchy for photo workflows:
+
+- People and albums are photo-first; controls do not dominate the content.
+- Person identity appears near the top with avatar, name, count, and compact
+  overflow/edit actions.
+- Photo grids use available screen width, predictable gutters, and
+  virtualization.
+- Tapping a photo opens an immersive edge-to-edge viewer without another
+  content sheet animation.
+- Primary photo actions stay at the bottom: Favorite, Share, Edit/Remove.
+- Search and filters remain lightweight chips rather than large panels.
+- Complex actions such as Rename, Merge, Split, and Delete use focused
+  confirmation sheets.
+- Motion is short, direct, and restrained; avoid decorative screen travel.
+- No Google Photos branding, icon copying, or direct visual replication.
+
 ## Findings
 
 | ID | Priority | Type | Recording evidence | Expected | Status |
@@ -44,7 +72,7 @@ The recordings also contain Android/system overlays that are not QuackSort UI:
 1. UI-01 — large person/gallery scrolling — PASS
 2. UI-02 — actual quality order
 3. UI-03 — utility sheet sizing
-4. UI-09 — person actions moved to the top
+4. UI-09 — Google Photos-structured person header and top actions
 5. UI-04 — compact album creation
 6. UI-05 — image loading/error states
 7. UI-06 — multi-person photo filtering
