@@ -3475,6 +3475,35 @@ function AppSheet({
           </View>
         </View>
       </Modal>
+    ) : sheet === 'person' && person ? (
+      <Modal
+        transparent={false}
+        visible
+        animationType="fade"
+        onRequestClose={onClose}
+        statusBarTranslucent
+        navigationBarTranslucent
+      >
+        <SafeAreaView style={styles.personRoute} edges={['top', 'left', 'right']}>
+          <View style={styles.personRouteHeader}>
+            <IconButton icon={ArrowLeft} label="Back" onPress={onClose} />
+            <Text style={styles.personRouteTitle} numberOfLines={1}>
+              {person.name}
+            </Text>
+            <IconButton
+              icon={Share2}
+              label="Share person"
+              onPress={() => onOpen('share')}
+            />
+          </View>
+          <ScrollView
+            contentContainerStyle={styles.personRouteContent}
+            showsVerticalScrollIndicator={false}
+          >
+            {content}
+          </ScrollView>
+        </SafeAreaView>
+      </Modal>
     ) : (
     <Modal transparent visible animationType="slide" onRequestClose={onClose}>
       <SheetShell
@@ -3483,7 +3512,6 @@ function AppSheet({
         onClose={onClose}
         fullHeight={
           sheet === 'gallery' ||
-          sheet === 'person' ||
           sheet === 'createAlbum' ||
           sheet === 'addToAlbum' ||
           sheet === 'album' ||
@@ -6939,6 +6967,32 @@ const styles = StyleSheet.create({
     color: colors.white,
     fontSize: 11,
     fontWeight: '700',
+  },
+  personRoute: {
+    flex: 1,
+    backgroundColor: colors.canvas,
+  },
+  personRouteHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.line,
+    backgroundColor: colors.canvas,
+  },
+  personRouteTitle: {
+    flex: 1,
+    color: colors.ink,
+    fontSize: 17,
+    fontWeight: '900',
+    textAlign: 'center',
+  },
+  personRouteContent: {
+    paddingHorizontal: 16,
+    paddingTop: 16,
+    paddingBottom: 32,
   },
   notificationList: {
     paddingHorizontal: 14,

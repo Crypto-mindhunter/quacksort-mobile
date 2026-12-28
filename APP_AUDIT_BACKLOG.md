@@ -9,7 +9,7 @@
 
 ## Audit baseline
 
-- Current baseline: `v1.0.38`
+- Current baseline: `v1.0.39`
 - TypeScript and Expo Android prebuild pass.
 - Demo photos, people, and albums are removed from initial app state.
 - Native ONNX Runtime starts lazily and is linked for Android.
@@ -87,6 +87,8 @@ Completed:
 - Redesigned the person sheet with Google Photos-style hierarchy: compact
   identity header, Rename/Photo/More top actions, inline merge/rename panels,
   split selection bar, and the virtualized photo gallery as the primary area.
+- Corrected Person from a partial-height modal into a true edge-to-edge
+  full-screen route with back/share controls and photo-first scrolling.
 - Connections now supports selecting any number of people and matching photos
   with either “All selected” or “Any selected.”
 - Photo detail now uses an immersive Google Photos-style viewer with bottom
