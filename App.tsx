@@ -2208,6 +2208,7 @@ function AppSheet({
   const [personName, setPersonName] = useState('');
   const [splitSelection, setSplitSelection] = useState<string[]>([]);
   const [personCorrection, setPersonCorrection] = useState<'merge' | 'split' | null>(null);
+  const [personEdit, setPersonEdit] = useState<'rename' | 'actions' | null>(null);
   const [profileName, setProfileName] = useState(profile.name);
   const [albumNameEdit, setAlbumNameEdit] = useState('');
   const [albumPhotoIds, setAlbumPhotoIds] = useState<string[]>([]);
@@ -2226,6 +2227,7 @@ function AppSheet({
     setPersonName(person?.name || '');
     setSplitSelection([]);
     setPersonCorrection(null);
+    setPersonEdit(null);
   }, [person?.id]);
 
   useEffect(() => {
@@ -2397,12 +2399,180 @@ function AppSheet({
         <View style={styles.personSheetTop}>
           <Avatar person={person} size={82} />
           <View style={{ flex: 1 }}>
-            <Text style={styles.personSheetLabel}>Personal gallery</Text>
+            <Text style={styles.personSheetLabel}>{person.name}</Text>
             <Text style={styles.personSheetText}>
-              Photos of {person.name} and nearby connections.
+              {person.photos} photos · {person.confidence}% cohesion
             </Text>
+            <View style={styles.personTopActions}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setPersonEdit('rename')}
+                style={styles.personTopAction}
+              >
+                <UserPlus size={16} color={colors.tealDark} />
+                <Text style={styles.personTopActionText}>Rename</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => void onUpdatePersonAvatar(person)}
+                style={styles.personTopAction}
+              >
+                <Images size={16} color={colors.tealDark} />
+                <Text style={styles.personTopActionText}>Photo</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setPersonEdit('actions')}
+                style={styles.personTopAction}
+              >
+                <MoreHorizontal size={16} color={colors.tealDark} />
+                <Text style={styles.personTopActionText}>More</Text>
+              </Pressable>
+            </View>
           </View>
         </View>
+        {personEdit === 'rename' ? (
+          <View style={styles.personActionPanel}>
+            <Field
+              label="Person name"
+              placeholder="Enter a name"
+              value={personName}
+              onChangeText={setPersonName}
+            />
+            <View style={styles.personActionButtons}>
+              <Button
+                icon={Check}
+                disabled={!personName.trim() || personName.trim() === person.name}
+                onPress={() => {
+                  onRenamePerson(person, personName.trim());
+                  setPersonEdit(null);
+                }}
+              >
+                Save
+              </Button>
+              <Button variant="quiet" onPress={() => setPersonEdit(null)}>
+                Cancel
+              </Button>
+            </View>
+          </View>
+        ) : null}
+        {personEdit === 'actions' ? (
+          <View style={styles.personActionPanel}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                setPersonEdit(null);
+                setPersonCorrection('merge');
+              }}
+              style={styles.optionRow}
+            >
+              <View style={styles.optionIcon}>
+                <Users size={18} color={colors.teal} />
+              </View>
+              <Text style={[styles.optionTitle, { flex: 1 }]}>Merge with another person</Text>
+              <ChevronRight size={18} color={colors.muted} />
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                setPersonEdit(null);
+                setPersonCorrection('split');
+                setSplitSelection([]);
+              }}
+              style={styles.optionRow}
+            >
+              <View style={styles.optionIcon}>
+                <ImagePlus size={18} color={colors.teal} />
+              </View>
+              <Text style={[styles.optionTitle, { flex: 1 }]}>Split selected photos</Text>
+              <ChevronRight size={18} color={colors.muted} />
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => onOpen('share')}
+              style={styles.optionRow}
+            >
+              <View style={styles.optionIcon}>
+                <Share2 size={18} color={colors.teal} />
+              </View>
+              <Text style={[styles.optionTitle, { flex: 1 }]}>Sharing options</Text>
+              <ChevronRight size={18} color={colors.muted} />
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() =>
+                Alert.alert(
+                  `Delete ${person.name}?`,
+                  'This removes the person group and name. Your photos remain in the gallery.',
+                  [
+                    { text: 'Cancel', style: 'cancel' },
+                    {
+                      text: 'Delete person',
+                      style: 'destructive',
+                      onPress: () => onDeletePerson(person),
+                    },
+                  ],
+                )
+              }
+              style={styles.optionRow}
+            >
+              <View style={[styles.optionIcon, styles.personDangerIcon]}>
+                <X size={18} color="#9C3C32" />
+              </View>
+              <Text style={[styles.optionTitle, styles.personDangerText, { flex: 1 }]}>
+                Delete person
+              </Text>
+              <ChevronRight size={18} color="#9C3C32" />
+            </Pressable>
+          </View>
+        ) : null}
+        {personCorrection === 'split' ? (
+          <View style={styles.personSelectionBar}>
+            <Text style={styles.personSelectionText}>
+              Select photos to move
+              {splitSelection.length ? ` · ${splitSelection.length} selected` : ''}
+            </Text>
+            <Button
+              disabled={!splitSelection.length}
+              icon={Check}
+              onPress={() => {
+                onSplitPerson(person, splitSelection);
+                setPersonCorrection(null);
+              }}
+            >
+              Move selected
+            </Button>
+          </View>
+        ) : null}
+        {personCorrection === 'merge' ? (
+          <View style={styles.correctionPanel}>
+            <View style={styles.personCorrectionHeader}>
+              <Text style={styles.optionTitle}>Merge into another person</Text>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setPersonCorrection(null)}
+              >
+                <X size={18} color={colors.muted} />
+              </Pressable>
+            </View>
+            {availablePeople
+              .filter((candidate) => candidate.id !== person.id)
+              .map((candidate) => (
+                <Pressable
+                  key={candidate.id}
+                  accessibilityRole="button"
+                  onPress={() => onMergePerson(person, candidate)}
+                  style={styles.optionRow}
+                >
+                  <Avatar person={candidate} size={36} />
+                  <Text style={[styles.optionTitle, { flex: 1 }]}>
+                    {candidate.name}
+                  </Text>
+                  <ChevronRight size={18} color={colors.muted} />
+                </Pressable>
+              ))}
+          </View>
+        ) : null}
         {personPhotos.length ? (
           <VirtualPhotoGrid
             photos={personPhotos}
@@ -2426,106 +2596,6 @@ function AppSheet({
             <Text style={styles.personPhotosLoadingText}>No photos matched this person yet.</Text>
           </View>
         )}
-        <View style={styles.personTags}>
-          <View style={styles.personTag}>
-            <Text style={styles.personTagText}>{person.photos} matched photos</Text>
-          </View>
-          <View style={styles.personTag}>
-            <Text style={styles.personTagText}>{person.confidence}% cohesion</Text>
-          </View>
-        </View>
-        <Field
-          label="Person name"
-          placeholder="Enter a name"
-          value={personName}
-          onChangeText={setPersonName}
-        />
-        <Button
-          icon={Check}
-          disabled={!personName.trim() || personName.trim() === person.name}
-          onPress={() => {
-            onRenamePerson(person, personName.trim());
-          }}
-        >
-          Save name
-        </Button>
-        <View style={{ height: 10 }} />
-        <Button
-          variant="secondary"
-          icon={Images}
-          onPress={() => {
-            void onUpdatePersonAvatar(person);
-          }}
-        >
-          {person.avatarUrl ? 'Change person photo' : 'Choose person photo'}
-        </Button>
-        <View style={{ height: 10 }} />
-        {personCorrection === 'merge' ? (
-          <View style={styles.correctionPanel}>
-            <Text style={styles.optionTitle}>Merge into another person</Text>
-            {availablePeople
-              .filter((candidate) => candidate.id !== person.id)
-              .map((candidate) => (
-                <Pressable
-                  key={candidate.id}
-                  accessibilityRole="button"
-                  onPress={() => onMergePerson(person, candidate)}
-                  style={styles.optionRow}
-                >
-                  <Avatar person={candidate} size={36} />
-                  <Text style={[styles.optionTitle, { flex: 1 }]}>{candidate.name}</Text>
-                  <ChevronRight size={18} color={colors.muted} />
-                </Pressable>
-              ))}
-          </View>
-        ) : null}
-        <Button
-          variant="secondary"
-          icon={Users}
-          onPress={() => setPersonCorrection((current) => (current === 'merge' ? null : 'merge'))}
-        >
-          {personCorrection === 'merge' ? 'Cancel merge' : 'Merge this person'}
-        </Button>
-        <View style={{ height: 10 }} />
-        <Button
-          variant="secondary"
-          icon={ImagePlus}
-          onPress={() => {
-            if (personCorrection === 'split' && splitSelection.length) {
-              onSplitPerson(person, splitSelection);
-              return;
-            }
-            setPersonCorrection((current) => (current === 'split' ? null : 'split'));
-            setSplitSelection([]);
-          }}
-        >
-          {personCorrection === 'split'
-            ? splitSelection.length
-              ? `Move ${splitSelection.length} selected photos`
-              : 'Tap matched photos to select'
-            : 'Split this person'}
-        </Button>
-        <View style={{ height: 10 }} />
-        <Button icon={ShieldCheck} onPress={() => onOpen('share')}>
-          Offline sharing options
-        </Button>
-        <View style={{ height: 10 }} />
-        <Button
-          variant="quiet"
-          icon={X}
-          onPress={() => {
-            Alert.alert(
-              `Delete ${person.name}?`,
-              'This removes the person group and name. Your photos remain in the gallery and return to pending.',
-              [
-                { text: 'Cancel', style: 'cancel' },
-                { text: 'Delete person', style: 'destructive', onPress: () => onDeletePerson(person) },
-              ],
-            );
-          }}
-        >
-          Delete person
-        </Button>
       </View>
     );
   }
@@ -6612,6 +6682,64 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 18,
     marginTop: 4,
+  },
+  personTopActions: {
+    flexDirection: 'row',
+    gap: 7,
+    marginTop: 10,
+  },
+  personTopAction: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    minHeight: 32,
+    paddingHorizontal: 10,
+    borderRadius: 12,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
+  personTopActionText: {
+    color: colors.tealDark,
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  personActionPanel: {
+    padding: 14,
+    marginBottom: 12,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.white,
+  },
+  personActionButtons: {
+    gap: 8,
+  },
+  personDangerIcon: {
+    backgroundColor: '#FCE7E3',
+  },
+  personDangerText: {
+    color: '#9C3C32',
+  },
+  personSelectionBar: {
+    padding: 12,
+    marginBottom: 10,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: colors.teal,
+    backgroundColor: colors.tealSoft,
+  },
+  personSelectionText: {
+    color: colors.tealDark,
+    fontSize: 12,
+    fontWeight: '800',
+    marginBottom: 9,
+  },
+  personCorrectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
   },
   personPhotoGrid: {
     flexDirection: 'row',
