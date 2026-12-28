@@ -44,6 +44,48 @@ Adopt Google Photos-style hierarchy for photo workflows:
 - Motion is short, direct, and restrained; avoid decorative screen travel.
 - No Google Photos branding, icon copying, or direct visual replication.
 
+## Video product direction
+
+Add a separate **Videos** media surface rather than mixing video files into the
+photo face-sorting pipeline.
+
+Recommended library behavior:
+
+- Add Videos as its own tab or as a top-level Home media filter beside Photos.
+- Show duration, date, favorite state, and a generated cover thumbnail.
+- Open videos in a native full-screen player.
+- Use bottom actions for Favorite, Share, Add to album, and Remove.
+- Keep video storage in MediaStore; never duplicate originals.
+- Generate and cache small cover thumbnails only.
+- Support date, duration, resolution, and semantic filters.
+
+Recommended processing later:
+
+- Optional frame sampling at controlled intervals, not frame-by-frame inference.
+- Extract 1-3 representative keyframes for semantic search and cover selection.
+- Run face recognition only on explicitly approved sampled frames.
+- Keep face photos and video frames separate in the data model.
+- Use mobile CLIP to search scenes and activities in videos.
+- Respect charging, battery, thermal, and storage limits.
+
+Do not feed video directly into the current photo sorter:
+
+- A video can contain hundreds of thousands of frames.
+- Repeated inference would be slow, hot, and battery-heavy.
+- Face/person results need timestamps, not only a photo-style assignment.
+- A video-specific queue and checkpoint format is required.
+
+Suggested future video capabilities:
+
+1. Video library and playback
+2. Automatic local cover generation
+3. Semantic video search
+4. Keyframe-only face discovery
+5. Person appearance timeline
+6. Highlight generation
+7. Moment-based video albums
+8. Optional short clip sharing
+
 ## Findings
 
 | ID | Priority | Type | Recording evidence | Expected | Status |
@@ -64,6 +106,8 @@ Adopt Google Photos-style hierarchy for photo workflows:
 | UI-14 | P2 | Bottom navigation weight | Active Albums/More pill is clearer than before, but occupies a visually heavy block relative to inactive tabs. | Keep active state rounded and legible while reducing fill weight and animation travel. | Pending |
 | UI-15 | P2 | Screen density | Home, Albums, More, and person sheets use different vertical density, making transitions feel inconsistent. | Shared 16/20 px content gutters, 14 px row rhythm, and consistent 12/20/24 px card radii. | Pending |
 | UI-16 | P2 | Naming/copy | `Quack 1`, `Quack 2`, “All photos,” and “Quality collection” are functional labels but do not yet feel people/album oriented. | Preserve fallback names but improve contextual captions and action wording. | Pending |
+| MEDIA-01 | P2 | New media type | Videos are not yet represented separately from photos. | Add a Videos library with local cover thumbnails, playback, duration, dates, favorites, and media-safe storage. | Planned after current UI audit |
+| MEDIA-02 | P2 | Video AI | Photo pipeline is unsuitable for arbitrary video inference. | Add bounded keyframe extraction and a separate semantic/face timeline pipeline with pause/resume checkpoints. | Planned |
 
 ## Frame-by-frame observations
 

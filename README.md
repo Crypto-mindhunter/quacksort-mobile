@@ -598,3 +598,6 @@ See [ISSUE_VIDEO_UI_AUDIT.md](./ISSUE_VIDEO_UI_AUDIT.md) for the ordered,
 video-derived UI issue matrix and Pixel verification workflow.
 The audit uses Google Photos as an interaction reference while retaining
 QuackSort's original colors, branding, privacy model, and visual identity.
+Video is planned as a separate local media library. It will not be passed into
+the photo sorter directly; a future video pipeline will sample bounded
+keyframes, generate covers, and build semantic/person timelines.
