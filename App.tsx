@@ -1417,7 +1417,16 @@ function AlbumsScreen({
   onOpenGallery: (albumId?: string) => void;
   onOpenAlbumOptions: (albumId: string) => void;
 }) {
-  const bestPhoto = backendPhotos?.[0];
+  const rankedPhotos = useMemo(
+    () =>
+      [...(backendPhotos || [])].sort(
+        (left, right) =>
+          (right.raw_quality.total_score || 0) -
+          (left.raw_quality.total_score || 0),
+      ),
+    [backendPhotos],
+  );
+  const bestPhoto = rankedPhotos[0];
   const displayedAlbums = backendAlbums
     ? backendAlbums.map((album, index) => ({
         id: album.id,
@@ -1484,7 +1493,7 @@ function AlbumsScreen({
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.rankedPhotoStrip}
           >
-            {backendPhotos.slice(0, 6).map((photo, index) => (
+            {rankedPhotos.slice(0, 12).map((photo, index) => (
               <Pressable
                 key={photo.id}
                 accessibilityRole="button"
@@ -1986,11 +1995,13 @@ function SheetShell({
   subtitle,
   onClose,
   children,
+  fullHeight = false,
 }: {
   title: string;
   subtitle?: string;
   onClose: () => void;
   children: ReactNode;
+  fullHeight?: boolean;
 }) {
   const insets = useSafeAreaInsets();
   const reduceMotion = useReduceMotion();
@@ -2026,7 +2037,13 @@ function SheetShell({
         style={styles.modalBackdrop}
         onPress={onClose}
       />
-      <Animated.View style={[styles.sheetAnimated, { opacity, transform: [{ translateY }] }]}>
+      <Animated.View
+        style={[
+          styles.sheetAnimated,
+          fullHeight && styles.sheetAnimatedFull,
+          { opacity, transform: [{ translateY }] },
+        ]}
+      >
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={[styles.sheet, { paddingBottom: Math.max(18, insets.bottom + 12) }]}
@@ -3390,7 +3407,19 @@ function AppSheet({
       </Modal>
     ) : (
     <Modal transparent visible animationType="slide" onRequestClose={onClose}>
-      <SheetShell title={title} subtitle={subtitle} onClose={onClose}>
+      <SheetShell
+        title={title}
+        subtitle={subtitle}
+        onClose={onClose}
+        fullHeight={
+          sheet === 'gallery' ||
+          sheet === 'person' ||
+          sheet === 'createAlbum' ||
+          sheet === 'addToAlbum' ||
+          sheet === 'album' ||
+          sheet === 'connections'
+        }
+      >
         {content}
       </SheetShell>
     </Modal>
@@ -6394,11 +6423,13 @@ const styles = StyleSheet.create({
   sheetAnimated: {
     width: '100%',
     maxWidth: wideLayout ? 560 : '100%',
-    height: '88%',
+    maxHeight: '88%',
     alignSelf: 'center',
   },
+  sheetAnimatedFull: {
+    height: '88%',
+  },
   sheet: {
-    height: '100%',
     maxHeight: '100%',
     width: '100%',
     maxWidth: wideLayout ? 560 : '100%',

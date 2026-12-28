@@ -9,7 +9,7 @@
 
 ## Audit baseline
 
-- Current baseline: `v1.0.36`
+- Current baseline: `v1.0.37`
 - TypeScript and Expo Android prebuild pass.
 - Demo photos, people, and albums are removed from initial app state.
 - Native ONNX Runtime starts lazily and is linked for Android.
@@ -91,6 +91,10 @@ Completed:
 - Issue #2 video analysis found large person/album sheets rendering every image
   at once. Replaced them with a virtualized two-column photo grid so only visible
   rows decode, removing blank-thumbnail bursts and reducing peak memory.
+- Video review found “Best-ranked photos” using import order. Albums now sort by
+  the actual quality score for both the featured cover and ranked strip.
+- Short utility sheets now size to their content with an 88% maximum, while
+  gallery, person, album, and connection workflows retain full-height behavior.
 
 Deferred until a dedicated compatibility cycle:
 
