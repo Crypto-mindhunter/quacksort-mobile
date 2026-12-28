@@ -57,6 +57,51 @@ Adopt Google Photos-style hierarchy for photo workflows:
 | UI-07 | P1 | Navigation | Photo detail should resemble Google Photos rather than opening another sliding sheet. | Full-screen image with top back control and bottom Favorite/Share/Remove actions. | Code complete in b44; Pixel verification pending |
 | UI-08 | P1 | Interaction | Android tab press feedback can appear as a rectangular selected region. | Rounded, clipped, borderless ripple with clear but restrained active pill. | Code complete in b42; Pixel verification pending |
 | UI-09 | P1 | Person UX | Rename, merge, split, avatar, and delete are placed below the person’s photo gallery. | Person identity/action controls stay near the top; photo gallery remains primary; complex actions use focused sheets. | Next item |
+| UI-10 | P1 | Album cover consistency | Album screen alternates between rendered covers and placeholder tiles; count badges remain visible before the image resolves. | Covers use a stable local preview, explicit loading state, and one retry/fallback policy. | Pending |
+| UI-11 | P1 | Dense/update content | Update sheet and some metadata text expose long cumulative release/commit text in small type. | Summarize user-facing highlights, limit visible notes, and place full details behind GitHub release link. | Pending |
+| UI-12 | P2 | Immersive image quality | Photo viewer appears dim or low-detail during transition and can use a preview-sized source. | Resolve to original media URI after shell opens; crossfade preview to full resolution; preserve clean black/teal canvas. | Pending |
+| UI-13 | P1 | Count integrity | Person heading reports 70+ photos while the first visible sheet can show missing/blank rows; albums show cover/count independently. | Counts derive from the exact same filtered photo list used by the grid; no stale precomputed count. | Partially addressed by UI-01; verify |
+| UI-14 | P2 | Bottom navigation weight | Active Albums/More pill is clearer than before, but occupies a visually heavy block relative to inactive tabs. | Keep active state rounded and legible while reducing fill weight and animation travel. | Pending |
+| UI-15 | P2 | Screen density | Home, Albums, More, and person sheets use different vertical density, making transitions feel inconsistent. | Shared 16/20 px content gutters, 14 px row rhythm, and consistent 12/20/24 px card radii. | Pending |
+| UI-16 | P2 | Naming/copy | `Quack 1`, `Quack 2`, “All photos,” and “Quality collection” are functional labels but do not yet feel people/album oriented. | Preserve fallback names but improve contextual captions and action wording. | Pending |
+
+## Frame-by-frame observations
+
+### Video 1 — albums and semantic album creation (28.4 s)
+
+- `00.9–11.2 s`: repeated entry into the Create Album sheet. The flow is
+  visually heavy because the preview, five mode cards, prompt, name, and
+  description all compete for the first screen.
+- `08.4–11.2 s`: the semantic mode changes correctly, but the primary CTA
+  remains below the fold.
+- `12.9–15.5 s`: album gallery opens and photos load. No crash or navigation
+  dead-end is visible.
+- `15.5–21.9 s`: collection covers and photo strips show that cached and
+  uncached images use different visual readiness.
+- `23.5–27.1 s`: incoming-call and Android screen-recorder overlays cover the
+  app. These are system overlays, not QuackSort layout errors.
+
+### Video 2 — utility sheets, update, More, Albums, People (27.7 s)
+
+- `00.2 s`: Device Storage is a very tall sheet with large unused space.
+- `05.0–07.6 s`: More and update content demonstrate excessive vertical
+  whitespace and dense release information.
+- `11.5–15.6 s`: Albums, update, and profile transitions are functional, but
+  the user sees several full-screen/sheet transitions in sequence.
+- `18.0–19.5 s`: connection screen loads correctly and pair rows are readable.
+- `21.1–26.1 s`: album covers switch between image and placeholder states.
+  Count badges remain while the cover is unavailable.
+
+### Video 3 — Home, Albums, People, immersive viewer, upload storage (28.9 s)
+
+- `00.9–02.5 s`: Albums and People navigation is responsive.
+- `04.4–10.6 s`: gallery/photo opening is stable, but skeleton/preview and
+  full-image readiness are visually inconsistent.
+- `12.3–17.4 s`: two different person/album sheets show the same blank-row
+  symptom and later fill in.
+- `22.4–24.9 s`: immersive viewer displays the requested photo, but it is dark
+  and the top/bottom controls depend on delayed source quality.
+- `26.7–27.9 s`: People/album thumbnail states still vary by source readiness.
 
 ## Not application defects
 
@@ -78,6 +123,11 @@ The recordings also contain Android/system overlays that are not QuackSort UI:
 7. UI-06 — multi-person photo filtering
 8. UI-07 — immersive photo viewer
 9. UI-08 — bottom navigation feedback
+10. UI-10 — album cover consistency
+11. UI-05 — loading/error states across cover and viewer
+12. UI-11/UI-12 — update density and immersive source quality
+13. UI-13 — person/album count integrity
+14. UI-14/UI-15/UI-16 — remaining visual cohesion pass
 
 ## Item UI-09 detail
 
