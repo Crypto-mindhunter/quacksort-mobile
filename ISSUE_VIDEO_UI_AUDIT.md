@@ -86,6 +86,147 @@ Suggested future video capabilities:
 7. Moment-based video albums
 8. Optional short clip sharing
 
+## Delivery tracker
+
+### Release rule
+
+- Work and validate in `demo-apk` / QuackSort Lab.
+- Group 5-6 related items into one testable Lab release.
+- Record a focused Pixel verification for every acceptance check.
+- Keep failed items in the current batch; do not pull forward unrelated work.
+- Promote the batch to `main` only when all blocking acceptance checks pass.
+- A release note lists user-visible outcomes, known limitations, and verification
+  evidence.
+
+### Batch 1 — photo UI reliability and core actions
+
+Status: in progress
+
+1. Blank/gray person and gallery thumbnails — **PASS on Lab b46**
+2. Actual quality ordering in Albums — Pixel verification pending
+3. Content-sized utility sheets — Pixel verification pending
+4. Google Photos-structured person header and top actions
+5. Immersive viewer preview-to-original crossfade
+6. Person/album count integrity from the exact visible photo list
+
+Acceptance:
+
+- Opening and fast-scrolling a 70+ photo person shows no blank batches.
+- Album scores descend and the cover is the highest-quality photo.
+- Device Storage closes at content height instead of filling 88% unnecessarily.
+- Rename/Merge/Split/Avatar/Delete are reachable without scrolling the gallery.
+- Viewer opens immediately from a preview and resolves to original media.
+- Header, count, and grid all use the same person/photo dataset.
+
+### Batch 2 — correction and media reliability
+
+1. Compact album creation with a fixed primary action
+2. Timed image loading, retry, and unavailable state
+3. Album cover consistency
+4. Undo for remove/delete actions
+5. Manual album/person cover selection
+6. Multi-person All/Any connection filtering verification
+
+Acceptance:
+
+- Album creation remains usable without vertical hunt for the submit action.
+- Failed/missing images never remain as silent placeholders.
+- Album covers resolve from one deterministic policy.
+- Destructive actions can be undone or explicitly confirmed.
+- A selected set of 2+ people opens the exact All/Any matching photos.
+
+### Batch 3 — review and discovery
+
+1. Unified review queue: ambiguous faces, failed photos, missing originals
+2. Search across people, dates, albums, and favorites
+3. Timeline grouping by day/month/year
+4. Combined face + MobileCLIP prompt search
+5. “On this day” and recent memories
+6. New/changed MediaStore photo detection
+
+Acceptance:
+
+- Every uncertain or failed photo has one discoverable review path.
+- Search filters can be combined without losing photo selection.
+- Timeline groups are stable and restore position.
+- New gallery items are detected incrementally without rescanning everything.
+
+### Batch 4 — cleanup and storage
+
+1. Duplicate/similar photo candidates
+2. Blurry/poor-exposure candidate review
+3. Screenshot/document grouping
+4. Large-file report
+5. Thumbnail tiers and cache eviction
+6. int8 semantic embeddings with float32 face embeddings
+
+Acceptance:
+
+- No cleanup action deletes automatically.
+- User sees why a photo is suggested and can keep/reject it.
+- Thumbnail regeneration is deterministic.
+- Semantic storage drops materially without changing person identity accuracy.
+
+### Batch 5 — processing resilience and performance
+
+1. Native image resize/crop/decode preprocessing
+2. Per-photo incremental processing checkpoints
+3. Thermal-aware slowdown/pause
+4. Battery/charging processing policy
+5. Local-only background task diagnostics
+6. Cancellation and resume latency checks
+
+Acceptance:
+
+- No long JS-thread stalls during decode/preprocess.
+- Resume starts from the last completed stage.
+- The task slows or pauses on thermal/battery pressure.
+- Diagnostic history contains no photo names, URIs, embeddings, or faces.
+
+### Batch 6 — videos and richer media
+
+1. Videos tab/library
+2. Native video playback and local covers
+3. Favorites, share, remove, and video albums
+4. Bounded keyframe extraction
+5. Semantic video search
+6. Optional person-appearance timeline
+
+Acceptance:
+
+- Originals remain in MediaStore.
+- No frame-by-frame face inference runs by default.
+- Keyframes are bounded by duration/battery/storage policy.
+- Video playback and gallery remain independent from the photo sorter.
+
+### Batch 7 — privacy and product polish
+
+1. Biometric private album
+2. Swipe/keyboard viewer navigation
+3. Multi-select across all media surfaces
+4. Pin albums/people
+5. Photo information sheet
+6. Accessibility and motion polish
+7. Explicit-opt-in crash/performance reporting
+
+Acceptance:
+
+- Private media does not appear in normal search or connection results.
+- Viewer actions are keyboard/screen-reader accessible.
+- Motion can be disabled without losing state or feedback.
+- Any telemetry is off by default and excludes media content.
+
+## Backlog not scheduled
+
+- Cloud sync
+- Social sharing network
+- AI chat
+- Automatic deletion
+- Silent biometric/identity uploads
+
+These wait until local sorting, correction, performance, and privacy workflows
+are reliable.
+
 ## Findings
 
 | ID | Priority | Type | Recording evidence | Expected | Status |
