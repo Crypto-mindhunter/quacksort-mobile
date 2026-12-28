@@ -2122,6 +2122,7 @@ function AppSheet({
   onClearAll,
   connectionGraph,
   onOpenConnection,
+  connectionPhotos,
 }: {
   sheet: Sheet;
   person: Person | null;
@@ -2165,6 +2166,7 @@ function AppSheet({
   onClearAll: () => void;
   connectionGraph: ConnectionGraph;
   onOpenConnection: (photoIds: string[], title: string) => void;
+  connectionPhotos: ApiPhoto[];
 }) {
   const [eventName, setEventName] = useState('');
   const [eventDate, setEventDate] = useState('');
@@ -2191,6 +2193,8 @@ function AppSheet({
   const [profileName, setProfileName] = useState(profile.name);
   const [albumNameEdit, setAlbumNameEdit] = useState('');
   const [albumPhotoIds, setAlbumPhotoIds] = useState<string[]>([]);
+  const [selectedConnectionIds, setSelectedConnectionIds] = useState<number[]>([]);
+  const [connectionMode, setConnectionMode] = useState<'all' | 'any'>('all');
 
   useEffect(() => {
     if (sheet !== 'gallery') {
@@ -2575,10 +2579,102 @@ function AppSheet({
   }
 
   if (sheet === 'connections') {
+    const selectedPhotos = connectionPhotos.filter((photo) => {
+      if (!selectedConnectionIds.length) return false;
+      return connectionMode === 'all'
+        ? selectedConnectionIds.every((id) => photo.person_ids.includes(id))
+        : selectedConnectionIds.some((id) => photo.person_ids.includes(id));
+    });
+    const localSelectablePeople = availablePeople
+      .filter((person) => person.id.startsWith('local-'))
+      .sort((left, right) => right.photos - left.photos);
     title = 'Connections';
-    subtitle = `${connectionGraph.connectedPeople} people · ${connectionGraph.edges.length} relationships`;
+    subtitle = selectedConnectionIds.length
+      ? `${selectedPhotos.length} photos match your selection`
+      : `${connectionGraph.connectedPeople} people · ${connectionGraph.edges.length} relationships`;
     content = (
       <View>
+        <SectionTitle title="Choose people" action="Tap any number" />
+        <View style={styles.connectionPicker}>
+          {localSelectablePeople.map((candidate) => {
+            const personId = Number(candidate.id.replace('local-', ''));
+            const selected = selectedConnectionIds.includes(personId);
+            return (
+              <Pressable
+                key={candidate.id}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+                onPress={() =>
+                  setSelectedConnectionIds((current) =>
+                    current.includes(personId)
+                      ? current.filter((id) => id !== personId)
+                      : [...current, personId],
+                  )
+                }
+                style={[
+                  styles.connectionPersonChip,
+                  selected && styles.connectionPersonChipActive,
+                ]}
+              >
+                <Avatar person={candidate} size={34} />
+                <Text
+                  style={[
+                    styles.connectionPersonName,
+                    selected && styles.connectionPersonNameActive,
+                  ]}
+                >
+                  {candidate.name}
+                </Text>
+                {selected ? (
+                  <View style={styles.connectionPersonCheck}>
+                    <Check size={11} color={colors.white} />
+                  </View>
+                ) : null}
+              </Pressable>
+            );
+          })}
+        </View>
+        {selectedConnectionIds.length ? (
+          <>
+            <View style={styles.connectionModeRow}>
+              <Button
+                variant={connectionMode === 'all' ? 'primary' : 'secondary'}
+                onPress={() => setConnectionMode('all')}
+              >
+                All selected
+              </Button>
+              <Button
+                variant={connectionMode === 'any' ? 'primary' : 'secondary'}
+                onPress={() => setConnectionMode('any')}
+              >
+                Any selected
+              </Button>
+            </View>
+            <Button
+              icon={Images}
+              onPress={() =>
+                onOpenConnection(
+                  selectedPhotos.map((photo) => photo.id),
+                  selectedConnectionIds
+                    .map(
+                      (id) =>
+                        localSelectablePeople.find(
+                          (person) => person.id === `local-${id}`,
+                        )?.name,
+                    )
+                    .filter(Boolean)
+                    .join(' + '),
+                )
+              }
+              disabled={!selectedPhotos.length}
+            >
+              View {selectedPhotos.length} matching photo
+              {selectedPhotos.length === 1 ? '' : 's'}
+            </Button>
+            <View style={{ height: 18 }} />
+          </>
+        ) : null}
+        <SectionTitle title="Strongest connections" />
         {connectionGraph.edges.length ? (
           connectionGraph.edges.map((edge) => (
             <Pressable
@@ -3239,11 +3335,100 @@ function AppSheet({
   }
 
   return (
+    sheet === 'gallery' && selectedGalleryPhoto ? (
+      <Modal
+        transparent={false}
+        visible
+        animationType="fade"
+        onRequestClose={onClose}
+        statusBarTranslucent
+        navigationBarTranslucent
+      >
+        <View style={styles.immersiveViewer}>
+          <SmartImage
+            source={
+              selectedGalleryPhoto.local_thumbnail ??
+              {
+                uri: absoluteApiUrl(
+                  selectedGalleryPhoto.source_url ||
+                    selectedGalleryPhoto.thumbnail_url,
+                ),
+              }
+            }
+            style={styles.immersiveViewerImage}
+            resizeMode="contain"
+          />
+          <View style={styles.immersiveTopBar}>
+            <IconButton
+              icon={ArrowLeft}
+              label="Back"
+              dark
+              onPress={
+                galleryPhotos.length === 1
+                  ? onClose
+                  : () => setSelectedGalleryPhoto(null)
+              }
+            />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.immersiveTitle} numberOfLines={1}>
+                {selectedGalleryPhoto.original_name}
+              </Text>
+              <Text style={styles.immersiveMeta}>
+                {selectedGalleryPhoto.face_count} faces · Quality{' '}
+                {Math.round(
+                  (selectedGalleryPhoto.raw_quality.total_score || 0) * 100,
+                )}
+              </Text>
+            </View>
+          </View>
+          <View style={styles.immersiveBottomBar}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => void onToggleFavorite(selectedGalleryPhoto.id)}
+              style={styles.immersiveAction}
+            >
+              <HeartHandshake
+                size={22}
+                color={
+                  favoritePhotoIds.includes(selectedGalleryPhoto.id)
+                    ? colors.yellow
+                    : colors.white
+                }
+              />
+              <Text style={styles.immersiveActionText}>
+                {favoritePhotoIds.includes(selectedGalleryPhoto.id)
+                  ? 'Favorited'
+                  : 'Favorite'}
+              </Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => onOpen('share')}
+              style={styles.immersiveAction}
+            >
+              <Share2 size={22} color={colors.white} />
+              <Text style={styles.immersiveActionText}>Share</Text>
+            </Pressable>
+            {selectedGalleryPhoto.id.startsWith('device-') ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => void onDeletePhoto(selectedGalleryPhoto)}
+                style={styles.immersiveAction}
+              >
+                <X size={22} color={colors.white} />
+                <Text style={styles.immersiveActionText}>Remove</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        </View>
+      </Modal>
+    ) : (
     <Modal transparent visible animationType="slide" onRequestClose={onClose}>
       <SheetShell title={title} subtitle={subtitle} onClose={onClose}>
         {content}
       </SheetShell>
     </Modal>
+    )
   );
 }
 
@@ -4622,6 +4807,7 @@ function QuackSortApp() {
         onClearAll={clearAllImportedPhotos}
         connectionGraph={connectionGraph}
         onOpenConnection={openConnectionGallery}
+        connectionPhotos={visiblePhotos}
       />
       {toast ? (
         <View style={[styles.toast, { top: insets.top + 12 }]}>
@@ -6531,6 +6717,103 @@ const styles = StyleSheet.create({
     height: '100%',
     borderRadius: 2,
     backgroundColor: colors.teal,
+  },
+  connectionPicker: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 14,
+  },
+  connectionPersonChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 7,
+    paddingLeft: 7,
+    paddingRight: 11,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.white,
+  },
+  connectionPersonChipActive: {
+    borderColor: colors.teal,
+    backgroundColor: colors.tealSoft,
+  },
+  connectionPersonName: {
+    maxWidth: 112,
+    color: colors.ink,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  connectionPersonNameActive: {
+    color: colors.tealDark,
+    fontWeight: '900',
+  },
+  connectionPersonCheck: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.teal,
+  },
+  connectionModeRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 10,
+  },
+  immersiveViewer: {
+    flex: 1,
+    backgroundColor: '#07181D',
+  },
+  immersiveViewerImage: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: '#07181D',
+  },
+  immersiveTopBar: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingTop: 52,
+    paddingBottom: 18,
+    backgroundColor: 'rgba(7,24,29,.76)',
+  },
+  immersiveTitle: {
+    color: colors.white,
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  immersiveMeta: {
+    color: 'rgba(255,255,255,.7)',
+    fontSize: 11,
+    marginTop: 3,
+  },
+  immersiveBottomBar: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    paddingTop: 16,
+    paddingBottom: 34,
+    backgroundColor: 'rgba(7,24,29,.84)',
+  },
+  immersiveAction: {
+    minWidth: 72,
+    alignItems: 'center',
+    gap: 6,
+  },
+  immersiveActionText: {
+    color: colors.white,
+    fontSize: 11,
+    fontWeight: '700',
   },
   notificationList: {
     paddingHorizontal: 14,

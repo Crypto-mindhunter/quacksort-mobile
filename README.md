@@ -11,7 +11,7 @@ synchronization and as a reference implementation of the notebook pipeline.
 
 ## Current release
 
-- Application version: `1.0.34`
+- Application version: `1.0.35`
 - Android application ID: `com.quacksort.mobile`
 - Target test device: Pixel-class Android phones
 - Demo APK architecture: `arm64-v8a`
@@ -107,6 +107,8 @@ Initial installs contain no seeded photos, people, or albums.
 - Delete, merge, and split person groups
 - Create, rename, and delete albums
 - Local connection graph and group-card generation from shared photo assignments
+- Multi-person connection filtering with all/any match modes
+- Immersive photo viewer with bottom actions
 - Optional prompt-created albums using MobileCLIP-S0 semantic image/text
   embeddings
 - MobileCLIP-S0 downloads directly from a pinned model source only when the

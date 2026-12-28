@@ -9,7 +9,7 @@
 
 ## Audit baseline
 
-- Current baseline: `v1.0.34`
+- Current baseline: `v1.0.35`
 - TypeScript and Expo Android prebuild pass.
 - Demo photos, people, and albums are removed from initial app state.
 - Native ONNX Runtime starts lazily and is linked for Android.
@@ -82,6 +82,10 @@ Completed:
 - Added More > Connections and real group cards. The graph is built locally
   from person IDs in shared photos, weighted by recurrence, and opens the
   matching photo gallery without uploading relationship data.
+- Connections now supports selecting any number of people and matching photos
+  with either “All selected” or “Any selected.”
+- Photo detail now uses an immersive Google Photos-style viewer with bottom
+  actions instead of opening another animated content sheet.
 
 Deferred until a dedicated compatibility cycle:
 
